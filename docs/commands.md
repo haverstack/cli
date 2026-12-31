@@ -63,6 +63,8 @@ ID            TYPE  UPDATED    SUMMARY
 1k3f9r8c2wnh  note  9 min ago  Trip planning
 1k3f9q2m7xbd  note  1 h ago    Water the plants
 
+$ hstack ls _entity                      # cards and other system records are listed by name
+$ hstack ls --include-system             # or with everything else
 $ hstack ls -q passport
 $ hstack ls task --where done=false --tag errand --sort content.title
 $ hstack ls --updated-since 7d
@@ -107,6 +109,9 @@ $ hstack stack add club https://club.example         # Rae
 $ hstack stack use club
 $ hstack --as-identity type define --commons note    # once per stack
 Identity phrase: ▊
+$ hstack --as-identity identity commit               # so that recovery works here too
+Identity phrase: ▊
+Records on your card in "club" who may succeed you. This can never be changed. Continue? y
 $ hstack new note "Reading list for January"
 1k3fd4m8s6pz
 $ hstack alias add @sam did:key:z6MksAm…9fQe
@@ -322,27 +327,27 @@ follow the command.
 
 Verbs with one noun or one job:
 
-| Verb                                  | Means                                             | Why not one of the above                           |
-| ------------------------------------- | ------------------------------------------------- | -------------------------------------------------- |
-| `undelete`                            | Reverse a soft delete                             | core's word; `restore` is ambiguous                |
-| `revert`                              | Write an older version's content as a new version | core's `restoreVersion`; same reason               |
-| `log`                                 | What happened, in order                           | a history is not a list of things                  |
-| `watch`                               | Report changes as they happen                     | does not end                                       |
-| `migrate`                             | Move a record to another type version             | replaces content whole; not an `edit`              |
-| `define`                              | Put a schema under a type id (create, or extend)  | core's word; `new` would fail on a repeat          |
-| `use`                                 | Choose the default stack                          |                                                    |
-| `copy`                                | Write a whole stack to a new file                 |                                                    |
-| `get`                                 | Write a file's bytes out                          | `show` prints descriptions, not bytes              |
-| `gc`                                  | Find files nothing refers to                      |                                                    |
-| `check`                               | Test read compatibility                           |                                                    |
-| `plan` `install` `uninstall`          | The app install lifecycle                         | core's words; far more than `add`/`rm`             |
-| `request` (under `app`)               | Ask a server's owner to install                   |                                                    |
-| `approve` `decline`                   | Answer a request, or a proposal                   |                                                    |
-| `propose`                             | Open a charter ballot                             |                                                    |
-| `commit` `recover` (under `identity`) | Record a successor; succeed an identity           | permanent, and must not look ordinary              |
-| `split` (under `key`)                 | Write a sealing key down as shares                |                                                    |
-| `save` (under `draft`)                | Write a draft into the stack                      |                                                    |
-| `revoke` (`delegation`, `token`)      | Refuse a credential from now on                   | core's word; not something to `rm` and expect back |
+| Verb                                  | Means                                             | Why not one of the above                                 |
+| ------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `undelete`                            | Reverse a soft delete                             | core's word; `restore` is ambiguous                      |
+| `revert`                              | Write an older version's content as a new version | core's `restoreVersion`; same reason                     |
+| `log`                                 | What happened, in order                           | a history is not a list of things                        |
+| `watch`                               | Report changes as they happen                     | does not end                                             |
+| `migrate`                             | Move a record to another type version             | replaces content whole; not an `edit`                    |
+| `define`                              | Put a schema under a type id (create, or extend)  | core's word; `new` would fail on a repeat                |
+| `use`                                 | Choose the default stack                          |                                                          |
+| `copy`                                | Write a whole stack to a new file                 |                                                          |
+| `get`                                 | Write a file's bytes out                          | `show` prints descriptions, not bytes                    |
+| `gc`                                  | Find files nothing refers to                      |                                                          |
+| `check`                               | Test read compatibility                           |                                                          |
+| `plan` `install` `uninstall`          | The app install lifecycle                         | core's words; far more than `add`/`rm`                   |
+| `request` (under `app`)               | Ask a server's owner to install                   | the app asks; the owner answers under the noun `request` |
+| `approve` `decline`                   | Answer a request, or a proposal                   |                                                          |
+| `propose`                             | Open a charter ballot                             |                                                          |
+| `commit` `recover` (under `identity`) | Record a successor; succeed an identity           | permanent, and must not look ordinary                    |
+| `split` (under `key`)                 | Write a sealing key down as shares                |                                                          |
+| `save` (under `draft`)                | Write a draft into the stack                      |                                                          |
+| `revoke` (`delegation`, `token`)      | Refuse a credential from now on                   | core's word; not something to `rm` and expect back       |
 
 ### Global flags
 
@@ -358,36 +363,36 @@ Verbs with one noun or one job:
 
 Each means this everywhere it appears.
 
-| Flag                                      | Means                                                                                                             |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `--to <target>`                           | What it is directed at: who receives access, a key or token; what a link points at; the type a migration moves to |
-| `--by <who>`                              | The author of a record                                                                                            |
-| `--via <who>`                             | The app or device that wrote a record for its author                                                              |
-| `--type <type>`                           | What type. Repeatable where it filters or limits                                                                  |
-| `--in <id\|root>`                         | The containing record                                                                                             |
-| `--tag <tag>`                             | A tag (repeatable)                                                                                                |
-| `--label <label>`                         | The label of a link, attached file or token                                                                       |
-| `--key <name>`                            | A key in this machine's store                                                                                     |
-| `--draft`                                 | Write a draft, not the stack                                                                                      |
-| `--unlisted`, `--listed`                  | Withhold a record from listings, or put it back                                                                   |
-| `--include-deleted`, `--include-unlisted` | Also read what is left out by default                                                                             |
-| `--can <actions>`                         | What is allowed, comma-separated, in core's names for that kind of grant                                          |
-| `--version <n>`                           | Which version of a record                                                                                         |
-| `--if-version <n>`                        | Write only if the record is still at this version. One record at a time                                           |
-| `--since`, `--until <time>`               | Created in this window                                                                                            |
-| `--updated-since`, `--updated-until`      | Updated in this window                                                                                            |
-| `--expires <time\|never>`                 | Until when a delegation or token holds                                                                            |
-| `--set <field=value>`                     | Set a content field (repeatable)                                                                                  |
-| `--unset <field>`                         | Remove a content field (repeatable)                                                                               |
-| `--data <file\|->`                        | A JSON document, here a content patch                                                                             |
-| `--body <text>`                           | The body field, inline                                                                                            |
-| `--body-file <file\|->`                   | The body field, from a file or stdin                                                                              |
-| `--limit <n\|all>`, `--cursor <c>`        | [Paging](#paging)                                                                                                 |
-| `--fingerprint <f>`                       | The exact plan being approved                                                                                     |
-| `--shares <k/n>`                          | Split into `n` phrases, any `k` of which rebuild the key                                                          |
-| `-o <file>`                               | Where to write output that is a file                                                                              |
-| `--body-field <field>`                    | Which text field is the body                                                                                      |
-| `--explorer`                              | Also open a file manager on the draft                                                                             |
+| Flag                                                          | Means                                                                                                             |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `--to <target>`                                               | What it is directed at: who receives access, a key or token; what a link points at; the type a migration moves to |
+| `--by <who>`                                                  | The author of a record                                                                                            |
+| `--via <who>`                                                 | The app or device that wrote a record for its author                                                              |
+| `--type <type>`                                               | What type. Repeatable where it filters or limits                                                                  |
+| `--in <id\|root>`                                             | The containing record                                                                                             |
+| `--tag <tag>`                                                 | A tag (repeatable)                                                                                                |
+| `--label <label>`                                             | The label of a link, attached file or token                                                                       |
+| `--key <name>`                                                | A key in this machine's store                                                                                     |
+| `--draft`                                                     | Write a draft, not the stack                                                                                      |
+| `--unlisted`, `--listed`                                      | Withhold a record from listings, or put it back                                                                   |
+| `--include-deleted`, `--include-unlisted`, `--include-system` | Also read what is left out by default                                                                             |
+| `--can <actions>`                                             | What is allowed, comma-separated, in core's names for that kind of grant                                          |
+| `--version <n>`                                               | Which version of a record                                                                                         |
+| `--if-version <n>`                                            | Write only if the record is still at this version. One record at a time                                           |
+| `--since`, `--until <time>`                                   | Created in this window                                                                                            |
+| `--updated-since`, `--updated-until`                          | Updated in this window                                                                                            |
+| `--expires <time\|never>`                                     | Until when a delegation or token holds                                                                            |
+| `--set <field=value>`                                         | Set a content field (repeatable)                                                                                  |
+| `--unset <field>`                                             | Remove a content field (repeatable)                                                                               |
+| `--data <file\|->`                                            | A JSON document, here a content patch                                                                             |
+| `--body <text>`                                               | The body field, inline                                                                                            |
+| `--body-file <file\|->`                                       | The body field, from a file or stdin                                                                              |
+| `--limit <n\|all>`, `--cursor <c>`                            | [Paging](#paging)                                                                                                 |
+| `--fingerprint <f>`                                           | The exact plan being approved                                                                                     |
+| `--shares <k/n>`                                              | Split into `n` phrases, any `k` of which rebuild the key                                                          |
+| `-o <file>`                                                   | Where to write output that is a file                                                                              |
+| `--body-field <field>`                                        | Which text field is the body                                                                                      |
+| `--explorer`                                                  | Also open a file manager on the draft                                                                             |
 
 `--data` takes a whole document wherever one is needed (a content patch, a charter's rules).
 `--can` is the one flag whose words depend on its object, because core's do: record access
@@ -399,6 +404,10 @@ Positional exceptions, each for the most frequent use of a command: `new <type> 
 `ls [type]` and `watch [type]` (same as `--type`), and `member add <group> <who>` and
 `charter propose <group> <action> [who]`, where the person is the thing acted on, as a tag is
 in `tag add`, not a target it is directed at.
+
+Two flags change what a command takes, because a separate verb would be a second word for the
+same job: `log --governance` reads the governors' log in place of one record's, so it takes no
+id, and `type define --commons` and `--sealed` take type names or an id in place of a file.
 
 ### Naming things
 
@@ -454,27 +463,31 @@ Help      help
 
 ### Records
 
-| Command             | Flags                                                                                                                       | Example                                 | Today   | Needs |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------- | ----- |
-| `new <type> [body]` | content flags, `--tag`, `--in`, `--unlisted`, `--id`, `--draft`, `--minimal`, `--body-field`, `--key`, `--of`, `--explorer` | `hstack new note "Call Sam" --tag todo` | changed |       |
-| `edit <id>…`        | content flags, `--in`, `--unlisted`, `--listed`, `--if-version`, `--draft`, `--body-field`, `--explorer`                    | `hstack edit 1k3… --set done=true`      | changed |       |
-| `show <id>…`        | `--version`, `--include-deleted`                                                                                            | `hstack show 1k3… --version 2`          | changed |       |
-| `ls [type]`         | see [Filters](#filters)                                                                                                     | `hstack ls task --where done=false`     | changed |       |
-| `rm <id>…`          | `--if-version`                                                                                                              | `hstack rm 1k3…`                        | changed |       |
-| `undelete <id>…`    | `--if-version`                                                                                                              | `hstack undelete 1k3…`                  | changed |       |
-| `purge <id>…`       | `--purge-files`, `--if-version`                                                                                             | `hstack purge 1k3… --purge-files`       | changed | P     |
-| `log <id>`          | `--limit`, `--cursor`                                                                                                       | `hstack log 1k3…`                       | changed |       |
-| `log --governance`  | `--limit`, `--cursor`                                                                                                       | `hstack log --governance`               | new     |       |
-| `revert <id>`       | `--version` (required), `--if-version`                                                                                      | `hstack revert 1k3… --version 2`        | new     |       |
-| `migrate <id>`      | `--to <type>`, content flags, `--if-version`                                                                                | `hstack migrate 1k3… --to task@2`       | new     |       |
-| `watch [type]`      | `--type`, `--in`, `--by`, `--kind created\|changed\|removed\|purged`, `--include-unlisted`, `--cursor`                      | `hstack watch note --json`              | new     | S     |
-| `draft ls`          |                                                                                                                             | `hstack draft ls`                       | changed |       |
-| `draft save [id]`   | `--force` (skip the version check)                                                                                          | `hstack draft save`                     | changed |       |
-| `draft purge [id]`  | `--stale` (every draft whose file is gone; not confirmed, nothing is lost)                                                  | `hstack draft purge --stale`            | changed | P     |
+| Command             | Flags                                                                                                                               | Example                                 | Today   | Needs |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------- | ----- |
+| `new <type> [body]` | content flags, `--tag`, `--in`, `--unlisted`, `--id`, `--draft`, `--minimal`, `--body-field`, `--key`, `--of`, `--explorer`         | `hstack new note "Call Sam" --tag todo` | changed |       |
+| `edit <id>…`        | content flags, `--in`, `--unlisted`, `--listed`, `--if-version`, `--draft`, `--body-field`, `--explorer`                            | `hstack edit 1k3… --set done=true`      | changed |       |
+| `show <id>…`        | `--version`, `--include-deleted`                                                                                                    | `hstack show 1k3… --version 2`          | changed |       |
+| `ls [type]`         | see [Filters](#filters)                                                                                                             | `hstack ls task --where done=false`     | changed |       |
+| `rm <id>…`          | `--if-version`                                                                                                                      | `hstack rm 1k3…`                        | changed |       |
+| `undelete <id>…`    | `--if-version`                                                                                                                      | `hstack undelete 1k3…`                  | changed |       |
+| `purge <id>…`       | `--purge-files`, `--if-version`                                                                                                     | `hstack purge 1k3… --purge-files`       | changed | P     |
+| `log <id>`          | `--limit`, `--cursor`                                                                                                               | `hstack log 1k3…`                       | changed |       |
+| `log --governance`  | `--limit`, `--cursor`                                                                                                               | `hstack log --governance`               | new     |       |
+| `revert <id>`       | `--version` (required), `--if-version`                                                                                              | `hstack revert 1k3… --version 2`        | new     |       |
+| `migrate <id>`      | `--to <type>`, content flags, `--if-version`                                                                                        | `hstack migrate 1k3… --to task@2`       | new     |       |
+| `watch [type]`      | `--type`, `--in`, `--by`, `--via`, `--kind created\|changed\|removed\|purged`, `--include-unlisted`, `--include-system`, `--cursor` | `hstack watch note --json`              | new     | S     |
+| `draft ls`          |                                                                                                                                     | `hstack draft ls`                       | changed |       |
+| `draft save [id]`   | `--force` (skip the version check)                                                                                                  | `hstack draft save`                     | changed |       |
+| `draft purge [id]`  | `--stale` (every draft whose file is gone; not confirmed, nothing is lost)                                                          | `hstack draft purge --stale`            | changed | P     |
 
 `<id>…` takes several ids, or `-` for ids on stdin. `new` prints the new id and nothing else.
-`show --version` with the current number shows the record as it is. `migrate` starts from
+`show` with several ids prints each in turn and takes no `--version`. `show --version` with
+the current number shows the record as it is. `migrate` starts from
 the current content, applies the content flags and validates the result against `--to`.
+
+`--unlisted` and `--listed` carry core's resharing gate, on `new` as on `edit`: the owner or
+the record's creator, signed in as themselves. Core refuses a device key, the creator's too.
 
 **Content flags** are `--set`, `--unset`, `--data`, `--body` and `--body-file`.
 
@@ -493,6 +506,8 @@ the current content, applies the content flags and validates the result against 
 - An editor that returns with the file unchanged writes nothing and keeps the draft, and
   says to set a waiting command (`code --wait`).
 - `edit <id>` on a record with a draft reopens the draft.
+- `draft save` and `draft purge` without an id act on the only draft. With several they are a
+  usage error that lists them; `draft purge --stale` needs no id.
 - A draft save is checked against the version the draft started from.
 - `--set` values are read by the field's kind: numbers, booleans, arrays and objects as
   JSON, everything else as written. A patch replaces each named top-level field whole.
@@ -523,10 +538,21 @@ All combine. Content filters and `--search` depend on what the stack supports.
 | `--file <fileId>`                        | Refers to this file (with `--attached`: under the label) | new     |
 | `--include-deleted`                      | Deleted records too                                      | new     |
 | `--include-unlisted`                     | Unlisted records too (owner only)                        | new     |
+| `--include-system`                       | System records too, when no type is named                | new     |
 
 Order and output: `--sort createdAt|updatedAt|version|content.<field>` (default: newest
 created first; a named sort ascends), `--asc`, `--desc`, `--limit`, `--cursor`, `--ids` (ids
 only, one a line).
+
+**System records** (cards, groups, grants, installs, `_attachment` metadata and every other
+`_` type) are left out of an `ls` that names no type, filtered or not. `ls _entity`, or any
+system type named, lists them; `--include-system` lists them with the rest. `watch` follows
+the same rule.
+
+- Core has no negated filter, so the CLI names every other family in the stack's type list as
+  the query's type filter. The store applies it, so `--limit` and `cursor` hold as usual.
+- A stack with no such family gives an empty list, and no query is sent.
+- `watch` drops system changes as they arrive, so types defined later are not missed.
 
 A `--where` value is read as `--set` reads it when one type is named; otherwise as JSON if it
 parses, else as a string (`--where 'code="42"'` forces a string).
@@ -727,7 +753,8 @@ A saved name is a **profile**: where a stack is and how you sign in to it.
 | `delegation revoke <id\|file>` | owner only; lift with `rm` on the `_revocation` record       | `hstack delegation revoke zdpuA7…`                                            | new   |       |
 
 **What a device key cannot do.** It reads and writes records as you. Core keeps the rest
-for the identity itself: sharing, granting and listing grants, defining types, installing
+for the identity itself: sharing, making a record unlisted or listed (`new --unlisted`
+included), granting and listing grants, defining types, installing
 apps, managing groups, approving a charter change, reading the governance log, listing
 unlisted records, purging, copying a stack out, and anything else only the owner may do.
 There are three ways to do those, and local files need none of them:
@@ -746,6 +773,8 @@ There are three ways to do those, and local files need none of them:
   which core requires.
 - `delegation new` signs with the profile's key, within its own reach, and requires
   `--type` and `--can`. `-o` writes the whole chain. A delegation is not secret.
+- Only the owner of the stack can revoke. If you lose a device that you used on someone
+  else's stack, ask them to run `delegation revoke` with its id, so keep that id.
 - `delegation revoke <file>` revokes the last link, the one issued to that file's holder.
 - **The delegation id is the only handle on a lost device**, and only the machine that made
   it and you hold it. `key new --identity` and `identity new` say to write it down.
@@ -754,12 +783,16 @@ There are three ways to do those, and local files need none of them:
 - `identity commit` is permanent: a card's successor cannot be changed. It takes the
   successor file from this machine, or from `[file]` on another. It needs you signed in as
   that identity or as the stack's owner (`--as-identity` from a device key), with a card you
-  can write. On a local file it needs no sign-in, and creates the card if there is none.
+  can write, and creates the card if there is none and you may. On a local file it needs no
+  sign-in.
 - `identity recover` takes the successor file and the recovery kit or shares, creates a new
   identity (new phrases, no successor of its own), and applies the succession to this stack.
   Run it again with `-s <other>` and `--as-identity` for each other stack that recorded the
-  commitment; only the first run asks for the kit. If the file is lost, `identity show
-  <did> -o` recreates it from a stack or backup whose card you can read.
+  commitment; only the first run asks for the kit. If the file is lost,
+  `identity show <did> -o` recreates it from a stack or backup whose card you can read.
+- A profile with `--expect-owner` naming the old DID would fail with `owner_mismatch`.
+  `identity recover` updates the profiles of each stack it is applied to. On another machine,
+  run `stack add` again with the new DID.
 - Recovery works once per identity. Grants, access, group roles and ownership move;
   authorship records do not change.
 
@@ -813,12 +846,15 @@ the safety rules and recipes.
 { error: { code, message, details? }, warnings: […] }                // failure
 ```
 
-| Command kind         | `data`                                                           |
-| -------------------- | ---------------------------------------------------------------- |
-| One record           | The record as core has it: same field names, ISO 8601 times      |
-| List                 | An array; `cursor` present, `null` when nothing follows          |
-| Several ids or stdin | `[{ id, ok, version?, error? }]`, even when one id came from `-` |
-| Other writes         | An object naming what changed                                    |
+| Command kind         | `data`                                                                    |
+| -------------------- | ------------------------------------------------------------------------- |
+| One record           | The record as core has it: same field names, ISO 8601 times               |
+| List                 | An array; `cursor` present, `null` when nothing follows                   |
+| Several ids or stdin | `[{ id, ok, record?, version?, error? }]`, even when one id came from `-` |
+| Other writes         | An object naming what changed                                             |
+
+In the per-id shape a successful read carries `record`, as under "One record", and a
+successful write carries `version`. One id given as an argument has the one-record shape.
 
 `watch --json` is the exception: one change per line, each with its resume `cursor`.
 A sealed record is given as stored, with `opened: { typeId, content }` added if readable.
@@ -840,6 +876,8 @@ A sealed record is given as stored, with `opened: { typeId, content }` added if 
 | 10   | `partial`                                                    | Read the per-id results           |
 
 Codes core and the server define keep their names and messages; the rest are the CLI's.
+The server's handshake codes (`invalid_did`, `unknown_nonce`, `expired_nonce`,
+`invalid_signature`) are reported as `auth`, with the server's code in `details`.
 `partial` is an exit status only: `data` still holds the per-id results. The CLI does not
 reword a refusal or guess a permission in advance.
 
@@ -926,7 +964,7 @@ Signed-in secrets at rest follow `design.md`: key files are `0600`.
 | `contentByType`, `contentFieldByType`         | Left out                                                                     | Built from migration functions, which the CLI lacks; `content.<field>` covers sorting |
 | `presentAt: latest`                           | Left out                                                                     | Same: no migration functions                                                          |
 | Paging                                        | `--limit`, `--cursor`                                                        |                                                                                       |
-| Unlisted records                              | `new`/`edit --unlisted`, `--listed`, `ls --include-unlisted`                 | Listing them is owner only                                                            |
+| Unlisted records                              | `new`/`edit --unlisted`, `--listed`, `ls --include-unlisted`                 | Changing: owner or creator, not a device key. Listing them: owner only                |
 | Version history, read an old version          | `log`, `show --version`                                                      | Needs write access                                                                    |
 | Go back to a version                          | `revert`                                                                     |                                                                                       |
 | Change journal                                | `log`                                                                        | Needs write access                                                                    |
@@ -988,44 +1026,45 @@ prevents a dangerous mistake.
 
 No aliases are kept.
 
-| Today                                         | Becomes                                     | How            |
-| --------------------------------------------- | ------------------------------------------- | -------------- |
-| `--stack`                                     | `-s, --stack`                               | kept           |
-| `--version` (the CLI's)                       | `-V`                                        | renamed        |
-| `stack add <name> --path\|--url`              | `stack add <name> <path\|url>`              | kept, reshaped |
-| `stack add --expected-owner`                  | `--expect-owner`                            | renamed        |
-| `stack ls`, `stack use`, `stack rm`           | same                                        | kept           |
-| `types`                                       | `type ls`                                   | renamed        |
-| `types show`, `types define`                  | `type show`, `type define`                  | renamed        |
-| `ls [typeId]`                                 | `ls [type]`                                 | kept           |
-| `ls` returning everything                     | 50, `--limit all`                           | changed        |
-| `ls <typeId>` meaning one version, `--base`   | a type without `@n` is the family           | merged         |
-| `ls --parent`, `--root`                       | `--in <id\|root>`                           | merged         |
-| `ls --tag`, `--limit`                         | same                                        | kept           |
-| `show`                                        | `show`                                      | kept           |
-| `show --history`, `versions`                  | `log`                                       | merged         |
-| `new`, `edit`                                 | same; save when the editor closes           | kept, changed  |
-| `new --parent`                                | `--in`                                      | renamed        |
-| `new --body <field>`                          | `--body-field` (`--body` is now the text)   | renamed        |
-| `new --id`, `--minimal`, `--explorer`         | same                                        | kept           |
-| `-c, --commit`                                | the default                                 | removed        |
-| `--wait`, `--no-wait`                         | the default, `--draft`                      | removed        |
-| `status`                                      | `draft ls`                                  | renamed        |
-| `commit [id] [--force]`                       | `draft save`                                | renamed        |
-| `discard [id] [--stale]`                      | `draft purge`                               | renamed        |
-| `rm`                                          | `rm`                                        | kept           |
-| `rm --hard`                                   | `purge`                                     | renamed        |
-| `restore`                                     | `undelete`                                  | renamed        |
-| `tag add`, `tag rm`                           | same; several tags, ids from stdin          | kept           |
-| `link add`, `link rm`                         | same; bare record id accepted               | kept           |
-| `perm add\|rm\|ls`                            | `access add\|rm\|ls <record>`               | merged         |
-| `perm rm` with no bits (withdraws all)        | `access rm --all`                           | changed        |
-| `perm add --read --write`                     | `--can read,write`                          | renamed        |
-| `grant add\|rm <type> <actions…>`, `grant ls` | `access add\|rm\|ls --type … --can`         | merged         |
-| `attach add <id> --label --file`              | `file add <record> <path> [--label]`        | renamed        |
-| `attach rm <id> --label --file-id`            | `file rm <record> <name\|fileId>`           | renamed        |
-| `--to group:<id>/<role>`, `entity:<did>`      | `<id>/<role>` or `@name/<role>`; a bare DID | renamed        |
-| `--json` printing bare values                 | the [envelope](#output)                     | changed        |
+| Today                                         | Becomes                                     | How           |
+| --------------------------------------------- | ------------------------------------------- | ------------- |
+| `--stack`                                     | `-s, --stack`                               | kept          |
+| `--version` (the CLI's)                       | `-V`                                        | renamed       |
+| `stack add <name> --path\|--url`              | `stack add <name> <path\|url>`              | kept, changed |
+| `stack add --expected-owner`                  | `--expect-owner`                            | renamed       |
+| `stack ls`, `stack use`, `stack rm`           | same                                        | kept          |
+| `types`                                       | `type ls`                                   | renamed       |
+| `types show`, `types define`                  | `type show`, `type define`                  | renamed       |
+| `ls [typeId]`                                 | `ls [type]`                                 | kept, changed |
+| `ls` returning everything                     | 50, `--limit all`                           | changed       |
+| `ls <typeId>` meaning one version, `--base`   | a type without `@n` is the family           | merged        |
+| `ls --parent`, `--root`                       | `--in <id\|root>`                           | merged        |
+| `ls --tag`, `--limit`                         | same                                        | kept          |
+| `show`                                        | `show`                                      | kept, changed |
+| `show --history`, `versions`                  | `log`                                       | merged        |
+| `new`, `edit`                                 | same; save when the editor closes           | kept, changed |
+| `new --parent`                                | `--in`                                      | renamed       |
+| `new --body <field>`                          | `--body-field` (`--body` is now the text)   | renamed       |
+| `new --id`, `--minimal`, `--explorer`         | same                                        | kept          |
+| `-c, --commit`                                | the default                                 | removed       |
+| `--wait`, `--no-wait`                         | the default, `--draft`                      | removed       |
+| `status`                                      | `draft ls`                                  | renamed       |
+| `commit [id] [--force]`                       | `draft save`                                | renamed       |
+| `discard [id] [--stale]`                      | `draft purge`                               | renamed       |
+| `rm`                                          | `rm`                                        | kept, changed |
+| `rm --hard`                                   | `purge`                                     | renamed       |
+| `restore`                                     | `undelete`                                  | renamed       |
+| `tag add`, `tag rm`                           | same; several tags, ids from stdin          | kept, changed |
+| `link add`, `link rm`                         | same; bare record id accepted               | kept, changed |
+| `perm add\|rm\|ls`                            | `access add\|rm\|ls <record>`               | merged        |
+| `perm rm` with no bits (withdraws all)        | `access rm --all`                           | changed       |
+| `perm add --read --write`                     | `--can read,write`                          | renamed       |
+| `grant add\|rm <type> <actions…>`, `grant ls` | `access add\|rm\|ls --type … --can`         | merged        |
+| `attach add <id> --label --file`              | `file add <record> <path> [--label]`        | renamed       |
+| `attach rm <id> --label --file-id`            | `file rm <record> <name\|fileId>`           | renamed       |
+| `--to group:<id>/<role>`, `entity:<did>`      | `<id>/<role>` or `@name/<role>`; a bare DID | renamed       |
+| `grant ls --to group:<id>/any`                | ask for `/member` and `/admin` separately   | removed       |
+| `--json` printing bare values                 | the [envelope](#output)                     | changed       |
 
 ---
 
@@ -1087,6 +1126,16 @@ grantee with `create` on cards can write one.
 **Device keys by default.** `identity new` leaves a device key, as core's model has it: a
 lost laptop is then a revocation and not your one succession. The price is that sharing and
 running a hosted stack need `--as-identity` or `identity add`. Local use pays nothing.
+
+**`identity add` at all.** Core keeps the identity key out of key stores and advises that a
+device with a key of its own not hold it; it allows a working copy to an app that signs as the
+identity. This departs from that advice: someone who runs a group daily would otherwise type
+the phrase for every admin action. It is opt-in, says what is at risk, and keeps the copy as an
+owner-only file. The successor key is never stored.
+
+**System records in listings.** Core's query hides only deleted, unlisted and `_config`, so
+that backups and reference checks miss nothing. A person listing their notes is doing neither,
+and each upload, grant and install would add a row they did not write.
 
 **Confirmation.** Only what cannot be undone, with `--yes` for scripts. Prompts on
 reversible actions train people to say yes.
