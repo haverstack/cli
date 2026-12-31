@@ -14,7 +14,7 @@ marked **new** needs further packages, named in [Build order](#build-order).
 - [Capability table](#capability-table)
 - [Changes from today](#changes-from-today)
 - [Build order](#build-order)
-- [Decisions](#decisions)
+- [Why it is this way](#why-it-is-this-way)
 
 ---
 
@@ -1208,7 +1208,7 @@ Each step ships whole nouns, so the CLI stays coherent after it. A step updates
 
 ---
 
-## Decisions
+## Why it is this way
 
 **Writing without an editor.** `new` and `edit` take content by flag, argument or stdin.
 A second pair would double the verbs for one difference, where the text comes from.
@@ -1235,7 +1235,7 @@ so the difference in precision stays visible.
 
 **Stacks, profiles, keys, identities.** `stack` is about stacks, and a profile is only a saved
 way to reach one, so it needs no noun: `stack edit` changes either. Keys are things on this
-machine; identities are people, whose key is written down and may or may not also be here.
+machine. Identities are people, whose own key is on paper and never stored here.
 
 **Naming.** Record ids are whole: they are short, and prefixes collide by design. DIDs get
 `@names` you assign. Cards' names are never looked up, because they are not unique and a
@@ -1257,6 +1257,9 @@ machine, and a hardware key, could later serve `identity login` without changing
 **System records in listings.** Core's query hides only deleted, unlisted and `_config`, so
 that backups and reference checks miss nothing. A person listing their notes is doing neither,
 and each upload, grant and install would add a row they did not write.
+
+**`ls` stops at 50.** A listing should stay readable as a stack grows, and it always says when it
+was cut. The price is that a script which wants everything must ask, with `--limit all`.
 
 **`file ls --unused`, not a garbage collector.** Listing and erasing are already verbs, so a third
 that did both would need its own flag to be destructive, one flag away from a routine report.
