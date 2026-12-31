@@ -24,6 +24,8 @@ Report results honestly. If something fails, say so with the output.
 - [`docs/design.md`](./docs/design.md) — how the CLI works and why. A change to observable
   behavior updates the relevant section in the same change. Module comments cite it as
   `docs/design.md § Section`.
+- [`docs/commands.md`](./docs/commands.md) — the target command surface. A change to the
+  command surface follows it, or changes it first.
 
 ## Conventions
 
