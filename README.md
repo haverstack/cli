@@ -15,7 +15,7 @@ See [`docs/design.md`](./docs/design.md) for the full design.
 npm install -g @haverstack/cli
 ```
 
-Installs two bins: `haverstack` (canonical) and `hstack` (short alias, used below).
+Needs Node 22.5 or later. Installs two bins: `haverstack` (canonical) and `hstack` (short alias, used below).
 
 ## Connecting to a stack
 
@@ -24,6 +24,8 @@ hstack stack add mine --path ./my-stack.db          # a local SQLite file
 hstack stack add prod --url https://stack.example.com  # a remote server (generates + stores a key)
 hstack stack use mine                                # sets the default
 ```
+
+A local stack file must already exist: the CLI opens stores and does not create them.
 
 `hstack stack ls` lists profiles; `hstack stack rm <name>` removes one. Without a saved
 profile, pass `--stack <path|url|name>` per command, or set `$HAVERSTACK_STACK`.
@@ -43,22 +45,29 @@ hstack commit                      # validates and writes back
 `commit` — closing the editor, even killing it, leaves the working copy untouched.
 `hstack status` lists open edits; `hstack discard [<id>]` abandons one. A commit is
 fenced by the version you started from; a conflict keeps your working copy and tells you
-to review it or `--force`.
+to review it or `--force`. A commit that fails part-way keeps the working copy too, and is
+safe to run again.
 
 ## Everyday commands
 
 ```sh
 hstack ls <typeId>                 # list records of a type
 hstack show <id>                   # render one record
-hstack rm <id>                     # soft-delete; hstack restore <id> to undo
+hstack rm <id>                     # soft-delete; hstack restore <id> to undo (--hard purges)
 hstack tag add <id> <label>        # tag a record outside an edit session
 hstack link add <id> --label <l> --to record:<otherId>
 hstack perm add <id> --to <did> --read --write
 hstack perm ls <id>                # who reaches this record
-hstack grant add <typeId> --to <did> read-any
+hstack grant add <baseId> --to <did> read-any
 hstack attach add <id> --label <l> --file <path>
 hstack types define <schema.json>  # register { id, name, schema, migratesFrom? }
 ```
+
+A soft-deleted record can still be read with `show` and `versions`. Other commands say it
+is deleted and how to restore it.
+
+Type-level grants cover a whole type family, so `grant` takes a **base id**
+(`com.example/note`), not a type id with an `@version`.
 
 ### Naming a target
 
@@ -80,8 +89,9 @@ the same grammar, unelided, so a listing row pastes straight back into a command
 Tagging, linking, attaching, sharing and moving a record are **no-bump** writes in core:
 they leave `version` and `updatedAt` where they stand, so these commands report what the
 record now says rather than a version number that did not move. Record permissions are
-associations — one element per bit per grantee — so `perm add`/`perm rm` write exactly the
-element you name and never restate the rest of the ACL over someone else's change.
+associations — one element per bit per grantee — so `perm add`/`perm rm` change only the
+elements you name, in a single write, and never restate the rest of the ACL over someone
+else's change.
 
 Every read command takes `--json` and loops the result cursor to exhaustion (or an
 explicit `--limit`), so it's a client to build on, not just one to sit in front of:

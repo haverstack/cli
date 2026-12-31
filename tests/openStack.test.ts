@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -16,10 +16,14 @@ beforeEach(async () => {
   env = await withTempEnv();
   const dir = await mkdtemp(join(tmpdir(), 'hstack-db-'));
   dbPath = join(dir, 'stack.db');
-  const stack = await Stack.create(
-    await LocalAdapter.initialize({ path: dbPath, entityId: 'did:key:zOwner' }),
+  const stack = await Stack.open(
+    await LocalAdapter.open({ path: dbPath, create: 'exclusive', ownerEntityId: 'did:key:zOwner' }),
   );
-  await stack.defineType('com.example/task@1', 'Task', { title: { kind: 'string' } });
+  await stack.defineType({
+    id: 'com.example/task@1',
+    name: 'Task',
+    schema: { title: { kind: 'string' } },
+  });
   await stack.close();
 });
 
@@ -69,6 +73,12 @@ describe('openStack target resolution', () => {
     opened = await openStack();
     expect(opened.target).toBe(dbPath);
     await opened.close();
+  });
+
+  it('refuses a path with no store rather than creating one', async () => {
+    const missing = join(dbPath, '..', 'absent.db');
+    await expect(openStack({ target: missing })).rejects.toThrow();
+    await expect(stat(missing)).rejects.toThrow();
   });
 
   it('errors when nothing selects a stack', async () => {

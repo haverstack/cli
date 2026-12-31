@@ -4,8 +4,12 @@ import { MemoryAdapter } from '@haverstack/core/testing';
 import { queryAll } from '../src/paginate.js';
 
 async function seeded(count: number) {
-  const stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/note@1', 'Note', { title: { kind: 'string' } });
+  const stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/note@1',
+    name: 'Note',
+    schema: { title: { kind: 'string' } },
+  });
   for (let i = 0; i < count; i++) {
     await stack.create('com.example/note@1', { title: `n${i}` });
   }

@@ -8,8 +8,12 @@ let id: string;
 let otherId: string;
 
 beforeEach(async () => {
-  stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/note@1', 'Note', { title: { kind: 'string' } });
+  stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/note@1',
+    name: 'Note',
+    schema: { title: { kind: 'string' } },
+  });
   const rec = await stack.create('com.example/note@1', { title: 'A' });
   id = rec.id;
   otherId = (await stack.create('com.example/note@1', { title: 'B' })).id;
@@ -48,7 +52,7 @@ describe('linkAdd / linkRemove', () => {
     const msg = await linkAdd(stack, id, 'see-also', `record:${otherId}`);
     expect(msg).toBe(`${id} --see-also--> record:${otherId}.`);
     expect((await stack.get(id))?.associations).toEqual([
-      { kind: 'relationship', label: 'see-also', target: { scope: 'record', recordId: otherId } },
+      { kind: 'relationship', label: 'see-also', target: { kind: 'record', recordId: otherId } },
     ]);
 
     await linkRemove(stack, id, 'see-also', `record:${otherId}`);
@@ -77,17 +81,17 @@ describe('link target arms', () => {
       {
         kind: 'relationship',
         label: 'see-also',
-        target: { scope: 'record', recordId: otherId, stackUrl: 'https://other.example' },
+        target: { kind: 'record', recordId: otherId, stackUrl: 'https://other.example' },
       },
       {
         kind: 'relationship',
         label: 'author',
-        target: { scope: 'entity', entityId: 'did:key:zAlice' },
+        target: { kind: 'entity', entityId: 'did:key:zAlice' },
       },
       {
         kind: 'relationship',
         label: 'mirrors',
-        target: { scope: 'external', ns: 'atproto', id: 'at://did:plc:x/post/3k' },
+        target: { kind: 'external', ns: 'atproto', id: 'at://did:plc:x/post/3k' },
       },
     ]);
   });

@@ -515,26 +515,26 @@ perm
 const grant = program.command('grant').description('Add, remove, or list type-level grants');
 
 grant
-  .command('add <typeId> <actions...>')
-  .description('Grant create/read/update/delete on a type family')
+  .command('add <baseId> <actions...>')
+  .description('Grant create/read/update/delete on a type family (base id, no @version)')
   .requiredOption('--to <target>', `who to grant (${GRANT_TARGETS})`)
-  .action(async function (this: Command, typeId: string, actions: string[], opts: { to: string }) {
+  .action(async function (this: Command, baseId: string, actions: string[], opts: { to: string }) {
     const opened = await open(this);
     try {
-      out(await grantAdd(opened.stack, typeId, opts.to, actions as GrantAction[]));
+      out(await grantAdd(opened.stack, baseId, opts.to, actions as GrantAction[]));
     } finally {
       await opened.close();
     }
   });
 
 grant
-  .command('rm <typeId> <actions...>')
-  .description('Revoke actions granted on a type family')
+  .command('rm <baseId> <actions...>')
+  .description('Revoke actions granted on a type family (base id, no @version)')
   .requiredOption('--to <target>', `whose grant to withdraw (${GRANT_TARGETS})`)
-  .action(async function (this: Command, typeId: string, actions: string[], opts: { to: string }) {
+  .action(async function (this: Command, baseId: string, actions: string[], opts: { to: string }) {
     const opened = await open(this);
     try {
-      out(await grantRemove(opened.stack, typeId, opts.to, actions as GrantAction[]));
+      out(await grantRemove(opened.stack, baseId, opts.to, actions as GrantAction[]));
     } finally {
       await opened.close();
     }
@@ -543,7 +543,7 @@ grant
 grant
   .command('ls')
   .description('List grants — narrow by --type and/or --to')
-  .option('--type <typeId>', 'only this type')
+  .option('--type <baseId>', 'only this type family (base id, no @version)')
   .option('--to <target>', `only this target (group:<id>/any widens over roles)`)
   .action(async function (this: Command, opts: { type?: string; to?: string }) {
     const opened = await open(this);
