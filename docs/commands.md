@@ -315,8 +315,8 @@ On a hosted stack the agent reads a token from the environment:
 ### Agent: bulk changes
 
 ```console
-$ hstack ls ticket --where state=open --until 90d --limit all --ids
-$ hstack ls ticket --where state=open --until 90d --limit all --ids \
+$ hstack ls ticket --where state=open --until 90d --ids
+$ hstack ls ticket --where state=open --until 90d --ids \
     | hstack edit - --set state=closed --json
 {"data":[{"id":"1k3…","ok":true,"version":2},
          {"id":"1k4…","ok":false,"error":{"code":"permission","message":"…"}}],
@@ -590,7 +590,7 @@ All combine. Content filters and `--search` depend on what the stack supports.
 
 Order and output: `--sort createdAt|updatedAt|version|content.<field>` (default: newest
 created first; a named sort ascends), `--asc`, `--desc`, `--limit`, `--cursor`, `--ids` (ids
-only, one a line).
+only, one a line, and [all of them](#paging)).
 
 **System records** (cards, groups, grants, installs, `_attachment` metadata and every other
 `_` type) are left out of an `ls` that names no type, filtered or not. `ls _entity`, or any
@@ -1000,10 +1000,23 @@ changes the exit status.
 ### Paging
 
 - `ls` returns 50 by default. `--limit <n>` or `all`; the CLI follows cursors to fill it.
-- A cut list always says so: a warning, and `cursor` to continue with `--cursor`.
+- `ls --ids` returns every id unless `--limit` is given, since the ids are usually going to another
+  command. It reads them all before printing any, so a read that fails partway prints none.
+- A cut list always says so: a warning, and `cursor` to continue with `--cursor`. Without `--json`
+  the warning comes after the list, on stderr, with both commands complete and ready to paste:
+
+  ```
+  Showing 50. There are more.
+    Next page:   hstack ls note --tag trip --cursor eyJ2Ijox…
+    Everything:  hstack ls note --tag trip --limit all
+  ```
+
+- Core can give a cursor with nothing after it, so the CLI looks ahead before it says there are more.
+- `ls` never opens a pager, so it acts the same in a script. To scroll: `hstack ls --limit all | less`.
 - `log`, `file ls` and other lists read to the end unless `--limit` is given: a shortened
   history is a wrong answer.
-- The end is `cursor: null`, never a short page. There are no totals.
+- The end is `cursor: null`, never a short page. There are no totals: core gives none, since a count
+  could reveal records you may not read.
 
 ### Writes and versions
 
@@ -1147,7 +1160,7 @@ No aliases are kept.
 | `types`                                       | `type ls`                                   | renamed       |
 | `types show`, `types define`                  | `type show`, `type define`                  | renamed       |
 | `ls [typeId]`                                 | `ls [type]`                                 | kept, changed |
-| `ls` returning everything                     | 50, `--limit all`                           | changed       |
+| `ls` returning everything                     | 50, or all with `--limit all` or `--ids`    | changed       |
 | `ls <typeId>` meaning one version, `--base`   | a type without `@n` is the family           | merged        |
 | `ls --parent`, `--root`                       | `--in <id\|root>`                           | merged        |
 | `ls --tag`, `--limit`                         | same                                        | kept          |
@@ -1259,7 +1272,8 @@ that backups and reference checks miss nothing. A person listing their notes is 
 and each upload, grant and install would add a row they did not write.
 
 **`ls` stops at 50.** A listing should stay readable as a stack grows, and it always says when it
-was cut. The price is that a script which wants everything must ask, with `--limit all`.
+was cut. The price is that a script which wants every record must ask, with `--limit all`. `--ids` is
+not cut: its ids feed another command, which would change the first 50 and look finished.
 
 **`file ls --unused`, not a garbage collector.** Listing and erasing are already verbs, so a third
 that did both would need its own flag to be destructive, one flag away from a routine report.
