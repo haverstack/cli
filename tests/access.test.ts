@@ -201,7 +201,7 @@ describe('grantAdd / grantRemove / grantList', () => {
     expect(await grantList(stack, undefined, 'group:g1/admin')).toMatch(
       /group:g1\/admin\s+read-any/,
     );
-    // `--role any` is the listing-only widening.
+    // `group:<id>/any` is the listing-only widening.
     expect((await grantList(stack, undefined, 'group:g1/any')).split('\n')).toHaveLength(3);
   });
 

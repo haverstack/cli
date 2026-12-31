@@ -78,10 +78,8 @@ export async function showRecord(stack: Stack, id: string, opts: ShowOptions): P
 }
 
 export async function recordVersions(stack: Stack, id: string, json: boolean): Promise<string> {
-  // Not findRecord: history can be read where the record itself cannot.
-  const record = await stack.get(id, { includeDeleted: true });
+  const record = await findRecord(stack, id);
   const versions = await stack.getVersions(id);
-  if (!record && versions.length === 0) throw new Error(`No record "${id}".`);
   if (json) return JSON.stringify(versions, null, 2);
   return formatVersions(record, versions);
 }
@@ -115,11 +113,8 @@ export async function restoreRecord(stack: Stack, id: string): Promise<string> {
   return `Restored ${id}, v${restored.version}.`;
 }
 
-function formatVersions(record: StackRecord | null, versions: RecordVersion[]): string {
-  const current = record ? `current: v${record.version}` : '';
-  if (versions.length === 0) {
-    return record ? `Record is at v${record.version} with no prior versions.` : 'No versions.';
-  }
+function formatVersions(record: StackRecord, versions: RecordVersion[]): string {
+  if (versions.length === 0) return `Record is at v${record.version} with no prior versions.`;
 
   const actor = (v: RecordVersion) => {
     const who = v.updatedBy ?? v.createdBy;
@@ -137,6 +132,6 @@ function formatVersions(record: StackRecord | null, versions: RecordVersion[]): 
         `${actor(v).padEnd(actorWidth)}  ${v.typeId}`,
     ),
   ];
-  if (current) lines.push(current);
+  lines.push(`current: v${record.version}`);
   return lines.join('\n');
 }

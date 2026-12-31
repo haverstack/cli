@@ -6,7 +6,7 @@
  * split (`tags:` in front matter covers the common case day to day).
  * `link` names its target with `--to` (src/target.ts).
  *
- * These are **no-bump** writes (core 0.33): they leave `version` and
+ * These are **no-bump** writes: they leave `version` and
  * `updatedAt` where they stand, so there is no version to report back and
  * a repeat is a silent no-op — hence the before/after comparison that
  * distinguishes "done" from "already so".

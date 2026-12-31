@@ -73,7 +73,7 @@ describe('linkAdd / linkRemove', () => {
 });
 
 describe('link target arms', () => {
-  it('links each scope the relationship union carries, through one --to', async () => {
+  it('links each kind the relationship union carries, through one --to', async () => {
     await linkAdd(stack, id, 'see-also', `record:${otherId}@https://other.example`);
     await linkAdd(stack, id, 'author', 'did:key:zAlice');
     await linkAdd(stack, id, 'mirrors', 'external:atproto/at://did:plc:x/post/3k');
