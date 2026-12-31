@@ -38,7 +38,7 @@ $ hstack stack new home ~/notes/home.db --owner-name "Rae"
 Created /home/rae/notes/home.db, owned by did:key:z6MkpTq…R4wa.
 Saved as "home" and made the default.
 
-$ hstack identity commit
+$ hstack identity set-successor
 Records on your card in "home" who may succeed you. This can never be changed. Continue? y
 
 $ hstack type define --commons note task
@@ -51,8 +51,11 @@ $ hstack new note "Water the plants"
 ### Daily writing and finding
 
 ```console
-$ hstack new note                       # editor opens; closing it saves
+$ hstack new note                       # your editor opens on a draft; save as often as you like
 1k3f9r8c2wnh
+Draft open. Write it to the stack with: hstack commit
+$ hstack commit
+1k3f9r8c2wnh  v1
 
 $ hstack new task --set title="Renew passport" --set done=false --tag errand
 1k3fa04t5gje
@@ -91,9 +94,10 @@ $ hstack show 1k3f9r8c2wnh --version 1
 $ hstack revert 1k3f9r8c2wnh --version 1
 1k3f9r8c2wnh  v5 (content of v1)
 
-$ hstack edit 1k3f9q2m7xbd              # someone else saved while the editor was open
+$ hstack edit 1k3f9q2m7xbd
+$ hstack commit                         # someone else changed the record in the meantime
 error: version conflict: you started at v2, the record is at v3.
-Your text is kept. Look: hstack show 1k3f9q2m7xbd   Then: hstack draft save 1k3f9q2m7xbd --if-version 3
+Your draft is kept. Look: hstack show 1k3f9q2m7xbd   Then: hstack commit 1k3f9q2m7xbd --if-version 3
 ```
 
 ### Sharing with a friend
@@ -109,7 +113,7 @@ $ hstack stack add club https://club.example         # Rae
 $ hstack stack use club
 $ hstack --as-identity type define --commons note    # once per stack
 Identity phrase (this is your key): ▊
-$ hstack --as-identity identity commit               # so that recovery works here too
+$ hstack --as-identity identity set-successor        # so that recovery works here too
 Identity phrase (this is your key): ▊
 Records on your card in "club" who may succeed you. This can never be changed. Continue? y
 $ hstack new note "Reading list for January"
@@ -255,7 +259,7 @@ If your identity phrase may have been seen, or you did not write the lost device
 id down, revoking is not enough or not possible. Run
 `hstack identity recover R4wa.successor` and type your recovery kit: it ends every delegation
 the old identity signed and moves your access to a new identity. It needs the successor file
-as well as the kit, works once, and only in stacks where you ran `identity commit`.
+as well as the kit, works once, and only in stacks where you ran `identity set-successor`.
 
 ### Adding a device without typing the phrase on it
 
@@ -360,26 +364,26 @@ follow the command.
 
 Verbs with one noun or one job:
 
-| Verb                                  | Means                                             | Why not one of the above                              |
-| ------------------------------------- | ------------------------------------------------- | ----------------------------------------------------- |
-| `undelete`                            | Reverse a soft delete                             | core's word; `restore` is ambiguous                   |
-| `revert`                              | Write an older version's content as a new version | core's `restoreVersion`; same reason                  |
-| `log`                                 | What happened, in order                           | a history is not a list of things                     |
-| `watch`                               | Report changes as they happen                     | does not end                                          |
-| `migrate`                             | Move a record to another type version             | replaces content whole; not an `edit`                 |
-| `define`                              | Put a schema under a type id (create, or extend)  | core's word; `new` would fail on a repeat             |
-| `use`                                 | Choose the default stack                          |                                                       |
-| `copy`                                | Write a whole stack to a new file                 |                                                       |
-| `get`                                 | Write a file's bytes out                          | `show` prints descriptions, not bytes                 |
-| `check`                               | Test read compatibility                           |                                                       |
-| `plan` `install` `uninstall`          | The app install lifecycle                         | core's words; far more than `add`/`rm`                |
-| `approve` `decline`                   | Answer a request, a proposal, or a new device     |                                                       |
-| `login` `logout` (under `identity`)   | Sign in to a stack as your identity for a while   | nothing is created; it ends by itself                 |
-| `propose`                             | Open a charter ballot                             |                                                       |
-| `commit` `recover` (under `identity`) | Record a successor; succeed an identity           | permanent, and must not look ordinary                 |
-| `split` (under `key`)                 | Write a sealing key down as shares                |                                                       |
-| `save` (under `draft`)                | Write a draft into the stack                      |                                                       |
-| `revoke` (`delegation`, `token`)      | Refuse a credential from now on                   | core's word; the credential itself is still out there |
+| Verb                                         | Means                                             | Why not one of the above                              |
+| -------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------- |
+| `undelete`                                   | Reverse a soft delete                             | core's word; `restore` is ambiguous                   |
+| `revert`                                     | Write an older version's content as a new version | core's `restoreVersion`; same reason                  |
+| `log`                                        | What happened, in order                           | a history is not a list of things                     |
+| `watch`                                      | Report changes as they happen                     | does not end                                          |
+| `migrate`                                    | Move a record to another type version             | replaces content whole; not an `edit`                 |
+| `define`                                     | Put a schema under a type id (create, or extend)  | core's word; `new` would fail on a repeat             |
+| `use`                                        | Choose the default stack                          |                                                       |
+| `copy`                                       | Write a whole stack to a new file                 |                                                       |
+| `get`                                        | Write a file's bytes out                          | `show` prints descriptions, not bytes                 |
+| `check`                                      | Test read compatibility                           |                                                       |
+| `plan` `install` `uninstall`                 | The app install lifecycle                         | core's words; far more than `add`/`rm`                |
+| `approve` `decline`                          | Answer a request, a proposal, or a new device     |                                                       |
+| `login` `logout` (under `identity`)          | Sign in to a stack as your identity for a while   | nothing is created; it ends by itself                 |
+| `propose`                                    | Open a charter ballot                             |                                                       |
+| `commit`                                     | Write a draft into the stack                      | saving in the editor changes only the draft           |
+| `set-successor` `recover` (under `identity`) | Record a successor; succeed an identity           | permanent, and must not look ordinary                 |
+| `split` (under `key`)                        | Write a sealing key down as shares                |                                                       |
+| `revoke` (`delegation`, `token`)             | Refuse a credential from now on                   | core's word; the credential itself is still out there |
 
 ### Global flags
 
@@ -405,7 +409,7 @@ Each means this everywhere it appears.
 | `--tag <tag>`                                                 | A tag (repeatable)                                                                                                |
 | `--label <label>`                                             | The label of a link, attached file or token                                                                       |
 | `--key <name>`                                                | A key in this machine's store                                                                                     |
-| `--draft`                                                     | Write a draft, not the stack                                                                                      |
+| `-c, --commit`                                                | Commit the draft when the editor closes                                                                           |
 | `--unlisted`, `--listed`                                      | Withhold a record from listings, or put it back                                                                   |
 | `--include-deleted`, `--include-unlisted`, `--include-system` | Also read what is left out by default                                                                             |
 | `--can <actions>`                                             | What is allowed, comma-separated, in core's names for that kind of grant                                          |
@@ -483,7 +487,7 @@ Needs: **S** server only, **L** local file only, **T** terminal only, **P** perm
 `hstack help` shows one screen:
 
 ```
-Write     new  edit  rm  undelete  draft
+Write     new  edit  commit  draft  rm  undelete
 Find      ls  show  watch
 Organize  tag  link  file  type
 Share     access  alias  member  charter
@@ -498,8 +502,8 @@ Help      help
 
 | Command             | Flags                                                                                                                               | Example                                 | Today   | Needs |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------- | ----- |
-| `new <type> [body]` | content flags, `--tag`, `--in`, `--unlisted`, `--id`, `--draft`, `--minimal`, `--body-field`, `--key`, `--of`, `--explorer`         | `hstack new note "Call Sam" --tag todo` | changed |       |
-| `edit <id>…`        | content flags, `--in`, `--unlisted`, `--listed`, `--if-version`, `--draft`, `--body-field`, `--explorer`                            | `hstack edit 1k3… --set done=true`      | changed |       |
+| `new <type> [body]` | content flags, `--tag`, `--in`, `--unlisted`, `--id`, `--commit`, `--minimal`, `--body-field`, `--key`, `--of`, `--explorer`        | `hstack new note "Call Sam" --tag todo` | changed |       |
+| `edit <id>…`        | content flags, `--in`, `--unlisted`, `--listed`, `--if-version`, `--commit`, `--body-field`, `--explorer`                           | `hstack edit 1k3… --set done=true`      | changed |       |
 | `show <id>…`        | `--version`, `--include-deleted`                                                                                                    | `hstack show 1k3… --version 2`          | changed |       |
 | `ls [type]`         | see [Filters](#filters)                                                                                                             | `hstack ls task --where done=false`     | changed |       |
 | `rm <id>…`          | `--if-version`                                                                                                                      | `hstack rm 1k3…`                        | changed |       |
@@ -510,11 +514,12 @@ Help      help
 | `revert <id>`       | `--version` (required), `--if-version`                                                                                              | `hstack revert 1k3… --version 2`        | new     |       |
 | `migrate <id>`      | `--to <type>`, content flags, `--if-version`                                                                                        | `hstack migrate 1k3… --to task@2`       | new     |       |
 | `watch [type]`      | `--type`, `--in`, `--by`, `--via`, `--kind created\|changed\|removed\|purged`, `--include-unlisted`, `--include-system`, `--cursor` | `hstack watch note --json`              | new     | S     |
+| `commit [id]`       | `--if-version` (the version you have now read, in place of the one the draft started from)                                          | `hstack commit`                         | changed |       |
 | `draft ls`          |                                                                                                                                     | `hstack draft ls`                       | changed |       |
-| `draft save [id]`   | `--if-version` (the version you have now read, in place of the one the draft started from)                                          | `hstack draft save`                     | changed |       |
 | `draft purge [id]`  | `--stale` (every draft whose file is gone; not confirmed, nothing is lost)                                                          | `hstack draft purge --stale`            | changed | P     |
 
-`<id>…` takes several ids, or `-` for ids on stdin. `new` prints the new id and nothing else.
+`<id>…` takes several ids, or `-` for ids on stdin. `new` prints
+the new id and nothing else on stdout, whether it wrote the record or opened a draft of it.
 `show` with several ids prints each in turn and takes no `--version`. `show --version` with
 the current number shows the record as it is. `migrate` starts from
 the current content, applies the content flags and validates the result against `--to`.
@@ -529,22 +534,27 @@ the record's creator, signed in as themselves. Core refuses a device key, the cr
 1. With a positional body or a content flag: write now. No editor. `edit` also writes now
    for `--in`, `--unlisted` or `--listed` alone; on `new`, those and `--tag` apply to the new
    record however its content is written.
-2. With none, at a terminal: open the editor, wait, save when it closes. A validation error
-   reopens the editor. Anything else that stops the save keeps a **draft**.
-3. With `--draft`: write the draft file, open it and print the path; `draft save` writes it.
-   A GUI editor is left running. A terminal editor cannot be, so it is waited for, and
-   without a terminal it is not launched. This is the long-writing path.
-4. With none and no terminal: a usage error naming 1 and 3.
+2. With none, at a terminal: open the editor on a **draft**, a file on this machine. Saving in
+   the editor changes only the draft. `commit` writes it to the stack.
+3. With none and no terminal: a usage error naming the content flags.
 
-- An editor that returns with the file unchanged writes nothing and keeps the draft, and
-  says to set a waiting command (`code --wait`).
+- A GUI editor is left running and the command returns. A terminal editor is waited for, since it
+  needs the terminal. Closing either one writes nothing to the stack.
+- `--commit` waits for the editor, then commits: one command for a short note. The stack is closed
+  meanwhile, so waiting holds no lock. It needs an editor that waits (`code --wait`). If the file
+  comes back unchanged it writes nothing, keeps the draft and says so. With a content flag there
+  is no draft, so `--commit` is a usage error.
+- `--tag`, `--in` and `--unlisted` on a `new` that opens the editor are kept with the draft and
+  written by `commit`. The editor takes one record at a time.
 - `edit <id>` on a record with a draft reopens the draft. One you never changed is first rebuilt
   from the record as it now is, so looking at a record never leaves an old copy to trip over.
-- `draft save` and `draft purge` without an id act on the only draft. With several they are a
+- `commit` and `draft purge` without an id act on the only draft. With several they are a
   usage error that lists them; `draft purge --stale` needs no id.
-- A draft save is checked against the version the draft started from. After a conflict, read the
-  record, bring your text up to date, and save with `--if-version` and the version you read. There
-  is no unchecked save.
+- `commit` removes the draft once everything is written. If anything stops it, the draft is kept.
+  Content that does not validate also reopens the editor, at a terminal, with the errors at the top.
+- `commit` is checked against the version the draft started from. After a conflict, read the
+  record, bring your draft up to date, and commit with `--if-version` and the version you read.
+  There is no unchecked commit.
 - `--set` values are read by the field's kind: numbers, booleans, arrays and objects as
   JSON, everything else as written. A patch replaces each named top-level field whole.
 - A call that changes content and placement or listing makes one write each: `--in` and
@@ -814,25 +824,25 @@ on a machine you trust. The CLI holds the key in memory while it signs, and neve
   the store, before any phrase is shown or asked for. `identity new --key <name>` picks another
   when `stack add` has already made `default`.
 
-| Command                        | Flags                                                        | Example                                                                       | Today | Needs |
-| ------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------- | ----- | ----- |
-| `identity new`                 | `--shares`, `--key` (device key, default `default`), `-o`    | `hstack identity new --shares 3/5`                                            | new   | T     |
-| `identity login [did]`         | signs in to this stack as the identity, for 7 days           | `hstack -s club identity login`                                               | new   | S T   |
-| `identity logout`              | forgets this stack's login on this machine                   | `hstack -s club identity logout`                                              | new   | S     |
-| `identity approve <did>`       | lets a device's key act for you; `-o`                        | `hstack identity approve did:key:z6Mk… -o tablet.ucan`                        | new   | T     |
-| `identity ls`                  |                                                              | `hstack identity ls`                                                          | new   |       |
-| `identity show [did]`          | keys and delegation ids here; `-o` writes the successor file | `hstack identity show`                                                        | new   |       |
-| `identity commit [file]`       | records the successor on your card in this stack             | `hstack identity commit`                                                      | new   | P     |
-| `identity recover <file>`      | the successor file; asks for the kit or shares               | `hstack identity recover R4wa.successor`                                      | new   | T P   |
-| `key new <name>`               | `--identity <did>` (a device key for it; terminal only)      | `hstack key new laptop --identity did:key:z6Mk…`                              | new   |       |
-| `key new <name> --sealing`     | `--shares` (terminal only)                                   | `hstack key new club --sealing --shares 3/5`                                  | new   |       |
-| `key add <name>`               | types the shares of a sealing key                            | `hstack key add club`                                                         | new   | T     |
-| `key split <name>`             | `--shares` (sealing keys only)                               | `hstack key split club --shares 3/5`                                          | new   | T     |
-| `key ls`                       | names, kinds, DIDs or key ids                                | `hstack key ls`                                                               | new   |       |
-| `key purge <name>`             |                                                              | `hstack key purge laptop`                                                     | new   | P     |
-| `delegation new`               | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`  | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
-| `delegation show <file>`       | ids, families, actions, expiry                               | `hstack delegation show bot.ucan`                                             | new   |       |
-| `delegation revoke <id\|file>` | owner only; lift with `rm` on the `_revocation` record       | `hstack delegation revoke zdpuA7…`                                            | new   |       |
+| Command                         | Flags                                                        | Example                                                                       | Today | Needs |
+| ------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------- | ----- | ----- |
+| `identity new`                  | `--shares`, `--key` (device key, default `default`), `-o`    | `hstack identity new --shares 3/5`                                            | new   | T     |
+| `identity login [did]`          | signs in to this stack as the identity, for 7 days           | `hstack -s club identity login`                                               | new   | S T   |
+| `identity logout`               | forgets this stack's login on this machine                   | `hstack -s club identity logout`                                              | new   | S     |
+| `identity approve <did>`        | lets a device's key act for you; `-o`                        | `hstack identity approve did:key:z6Mk… -o tablet.ucan`                        | new   | T     |
+| `identity ls`                   |                                                              | `hstack identity ls`                                                          | new   |       |
+| `identity show [did]`           | keys and delegation ids here; `-o` writes the successor file | `hstack identity show`                                                        | new   |       |
+| `identity set-successor [file]` | records the successor on your card in this stack             | `hstack identity set-successor`                                               | new   | P     |
+| `identity recover <file>`       | the successor file; asks for the kit or shares               | `hstack identity recover R4wa.successor`                                      | new   | T P   |
+| `key new <name>`                | `--identity <did>` (a device key for it; terminal only)      | `hstack key new laptop --identity did:key:z6Mk…`                              | new   |       |
+| `key new <name> --sealing`      | `--shares` (terminal only)                                   | `hstack key new club --sealing --shares 3/5`                                  | new   |       |
+| `key add <name>`                | types the shares of a sealing key                            | `hstack key add club`                                                         | new   | T     |
+| `key split <name>`              | `--shares` (sealing keys only)                               | `hstack key split club --shares 3/5`                                          | new   | T     |
+| `key ls`                        | names, kinds, DIDs or key ids                                | `hstack key ls`                                                               | new   |       |
+| `key purge <name>`              |                                                              | `hstack key purge laptop`                                                     | new   | P     |
+| `delegation new`                | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`  | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
+| `delegation show <file>`        | ids, families, actions, expiry                               | `hstack delegation show bot.ucan`                                             | new   |       |
+| `delegation revoke <id\|file>`  | owner only; lift with `rm` on the `_revocation` record       | `hstack delegation revoke zdpuA7…`                                            | new   |       |
 
 **What a device key cannot do.** It reads and writes records as you. Core keeps the rest
 for the identity itself: sharing, making a record unlisted or listed (`new --unlisted`
@@ -880,7 +890,7 @@ There are three ways to do those, and local files need none of them:
   down.
 - `identity new` writes the successor file (`-o` chooses where) and keeps a copy here. Keep
   one with the kit and with each share.
-- `identity commit` is permanent: a card's successor cannot be changed. It takes the
+- `identity set-successor` is permanent: a card's successor cannot be changed. It takes the
   successor file from this machine, or from `[file]` on another. It needs you signed in as
   that identity or as the stack's owner (`--as-identity` from a device key), with a card you
   can write, and creates the card if there is none and you may. On a local file it needs no
@@ -911,7 +921,7 @@ hstack edit 1k3…            # opened, edited, resealed, always version-checked
 - `--of` names the type inside and `--key` the sealing key; `--key` may be left out when
   you hold one sealing key.
 - Sealed content cannot be searched or filtered, and attached files are not sealed.
-- A draft of a sealed record is plain text on this machine until saved or removed.
+- A draft of a sealed record is plain text on this machine until committed or purged.
 - An existing record is not sealed in place: its history would stay readable. Make a sealed
   one and `purge` the original.
 - A sealing key reaches another member as words shown on one terminal and typed into
@@ -1019,8 +1029,8 @@ offset is local.
 
 ### Confirmation
 
-Permanent actions: `purge`, `file purge`, `draft purge` (not `--stale`), `key purge`, `identity
-commit`, `identity recover`.
+Permanent actions: `purge`, `file purge`, `draft purge` (not `--stale`), `key purge`,
+`identity set-successor`, `identity recover`.
 
 - At a terminal they say what will be lost and ask.
 - Without one, or with ids on stdin, they fail with `confirmation_required` unless given `--yes`.
@@ -1095,7 +1105,7 @@ Secrets at rest follow `design.md`: key files, and login tokens, are `0600`.
 | Act as the identity itself                    | `--as-identity`, `identity login\|logout`                                    | Terminal; login is for a server                                                             |
 | Add a device                                  | `key new --identity`, `identity approve`                                     | Terminal                                                                                    |
 | Issue, inspect, use, revoke delegations       | `delegation new\|show`, `stack add --delegation`, `delegation revoke`        | Server accepting delegations; revoke is owner                                               |
-| Recovery by succession                        | `identity commit`, `identity recover`                                        | Successor file, commitment recorded beforehand; once only                                   |
+| Recovery by succession                        | `identity set-successor`, `identity recover`                                 | Successor file, commitment recorded beforehand; once only                                   |
 | Sealing keys, shares, sealed records          | `key new --sealing`, `key split\|add`, `new --of`                            |                                                                                             |
 | **Help**                                      |                                                                              |                                                                                             |
 | Machine-readable listing, agent guide         | `help --json`, `help guide`                                                  |                                                                                             |
@@ -1108,18 +1118,18 @@ is never listed, and `_succession` is written only by a succession). A dedicated
 command is here for one of: **K**, it holds knowledge you would otherwise need; **M**, it
 prevents a dangerous mistake.
 
-| Command                      | Record                   | Why general commands are not enough                                                          |
-| ---------------------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
-| `access` (records)           | permissions              | M: not content; core writes them one element at a time, so `edit` cannot without overwriting |
-| `access --type`              | `_grant`                 | K, M: grantee shape, action names, matching the right grants to withdraw                     |
-| `tag`, `link`                | associations             | K: not content; safe under two writers only element by element                               |
-| `file`                       | `_attachment`            | K: bytes, hashes and the reference that keeps a file alive                                   |
-| `member`                     | `_group` links           | M: a role change is two edges in one write; split, it trips the last-admin and charter rules |
-| `stack edit --roster`        | `_config`                | K: the field, and the read access it does not give                                           |
-| `charter`                    | `_charter`, polls        | K: templates and the option id that makes a ballot count                                     |
-| `app`                        | `_install`               | M: an install is types, a card and grants together, applied as one reviewed plan             |
-| `delegation revoke`          | `_revocation`            | K: finds the id in a delegation file                                                         |
-| `identity commit`, `recover` | `_entity`, `_succession` | M: permanent; `_succession` cannot be written any other way                                  |
+| Command                             | Record                   | Why general commands are not enough                                                          |
+| ----------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
+| `access` (records)                  | permissions              | M: not content; core writes them one element at a time, so `edit` cannot without overwriting |
+| `access --type`                     | `_grant`                 | K, M: grantee shape, action names, matching the right grants to withdraw                     |
+| `tag`, `link`                       | associations             | K: not content; safe under two writers only element by element                               |
+| `file`                              | `_attachment`            | K: bytes, hashes and the reference that keeps a file alive                                   |
+| `member`                            | `_group` links           | M: a role change is two edges in one write; split, it trips the last-admin and charter rules |
+| `stack edit --roster`               | `_config`                | K: the field, and the read access it does not give                                           |
+| `charter`                           | `_charter`, polls        | K: templates and the option id that makes a ballot count                                     |
+| `app`                               | `_install`               | M: an install is types, a card and grants together, applied as one reviewed plan             |
+| `delegation revoke`                 | `_revocation`            | K: finds the id in a delegation file                                                         |
+| `identity set-successor`, `recover` | `_entity`, `_succession` | M: permanent; `_succession` cannot be written any other way                                  |
 
 ---
 
@@ -1143,15 +1153,15 @@ No aliases are kept.
 | `ls --tag`, `--limit`                         | same                                        | kept          |
 | `show`                                        | `show`                                      | kept, changed |
 | `show --history`, `versions`                  | `log`                                       | merged        |
-| `new`, `edit`                                 | same; save when the editor closes           | kept, changed |
+| `new`, `edit`                                 | same; content flags write without a draft   | kept, changed |
 | `new --parent`                                | `--in`                                      | renamed       |
 | `new --body <field>`                          | `--body-field` (`--body` is now the text)   | renamed       |
 | `new --id`, `--minimal`, `--explorer`         | same                                        | kept          |
-| `-c, --commit`                                | the default                                 | removed       |
-| `--wait`, `--no-wait`                         | the default, `--draft`                      | removed       |
+| `-c, --commit`                                | same                                        | kept          |
+| `--wait`, `--no-wait`                         | decided by the editor; `--commit` waits     | removed       |
 | `status`                                      | `draft ls`                                  | renamed       |
-| `commit [id]`                                 | `draft save`                                | renamed       |
-| `commit --force`                              | `draft save --if-version`                   | changed       |
+| `commit [id]`                                 | same                                        | kept          |
+| `commit --force`                              | `commit --if-version`                       | changed       |
 | `discard [id] [--stale]`                      | `draft purge`                               | renamed       |
 | `rm`                                          | `rm`                                        | kept, changed |
 | `rm --hard`                                   | `purge`                                     | renamed       |
@@ -1179,7 +1189,7 @@ Each step ships whole nouns, so the CLI stays coherent after it. A step updates
    new dependency. No new commands.
 2. **Contract:** `--json` envelope, error codes, exit codes, `-V`, times, type names.
 3. **Read:** `ls` filters and paging, `show --version`, `log`, `help --json`.
-4. **Write:** content flags, save-on-close, `draft`, `undelete`, `purge`, `revert`,
+4. **Write:** content flags, `commit`, `draft`, `undelete`, `purge`, `revert`,
    several ids and `-`, confirmation.
 5. **Parts and types:** `tag`, `link`, `file` (without `purge`, `--unused`), `type`. Makes
    `@haverstack/commons` a runtime dependency.
@@ -1203,17 +1213,21 @@ Each step ships whole nouns, so the CLI stays coherent after it. A step updates
 **Writing without an editor.** `new` and `edit` take content by flag, argument or stdin.
 A second pair would double the verbs for one difference, where the text comes from.
 
-**Editor saves on close; drafts are the exception.** `commit`, `discard` and `status` were
-the price of never waiting. Writing a note should be one command. The stack is closed while
-the editor is open, so waiting holds no lock, and `--draft` keeps the long session.
+**The editor writes a draft; `commit` writes the stack.** Closing a window should not change
+something other people can read, and saving on close fails with any editor that returns at once.
+The price is a second command after the editor, which `--commit` removes for a short note. It is not
+`save`, which is what you do in the editor, nor `publish`, which sounds like sharing.
 
 **Restore, versions, history.** Three words for two ideas. `undelete` reverses a delete and
 `revert` goes back to a version; `restore` could mean either. `log` is the one history, read
 from the journal, which covers every change; `show --version` reads an old one.
 
 **Top-level verbs, noun groups, self-listing nouns, git words.** Records are the default
-noun; everything else is `noun verb`. No noun runs bare. Git words are gone; the one
-`commit` left, `identity commit`, records core's successor commitment.
+noun; everything else is `noun verb`. No noun runs bare. A git word is used only
+where it will not mislead: `commit` finishes a draft, `log` is the history, and `revert` adds a
+version and rewrites nothing. `discard` and `status` became `draft purge` and `draft ls`, since a
+draft is a thing like any other. Recording a successor is `identity set-successor`, so that
+`commit` never names something permanent.
 
 **`perm` and `grant`.** A person asks one question, who can do what, so there is one noun.
 The subject tells the layers apart (a record, or `--type`), and `--can` keeps core's words
