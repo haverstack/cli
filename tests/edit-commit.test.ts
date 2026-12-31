@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Stack } from '@haverstack/core';
 import { MemoryAdapter } from '@haverstack/core/testing';
 import {
@@ -19,11 +19,15 @@ const LABEL = 'test-stack';
 
 beforeEach(async () => {
   env = await withTempEnv();
-  stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/note@1', 'Note', {
-    title: { kind: 'string' },
-    text: { kind: 'text', required: true },
-    pinned: { kind: 'boolean' },
+  stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/note@1',
+    name: 'Note',
+    schema: {
+      title: { kind: 'string' },
+      text: { kind: 'text', required: true },
+      pinned: { kind: 'boolean' },
+    },
   });
 });
 afterEach(async () => {
@@ -87,8 +91,8 @@ describe('edit -> commit', () => {
   });
 
   it('reconciles tags as a set', async () => {
-    await stack.associate(id, { kind: 'tag', label: 'keep' });
-    await stack.associate(id, { kind: 'tag', label: 'drop' });
+    await stack.editAssociations(id, [{ op: 'add', association: { kind: 'tag', label: 'keep' } }]);
+    await stack.editAssociations(id, [{ op: 'add', association: { kind: 'tag', label: 'drop' } }]);
     const started = await editRecord(stack, LABEL, id);
     await fill(
       started.dir,
@@ -121,50 +125,86 @@ describe('edit -> commit', () => {
     expect((await stack.get(id))?.content.title).toBe('Mine');
   });
 
-  it('moves the record when parentId changes, in the same write', async () => {
-    await stack.defineType('com.example/folder@1', 'Folder', {
-      name: { kind: 'string', required: true },
+  /** Open an edit that reparents, retags and retitles the record in one file. */
+  async function editAllThree() {
+    await stack.defineType({
+      id: 'com.example/folder@1',
+      name: 'Folder',
+      schema: { name: { kind: 'string', required: true } },
     });
     const parent = await stack.create('com.example/folder@1', { name: 'p' });
     const started = await editRecord(stack, LABEL, id);
     await writeEditFile(
       started.dir,
-      (await readEditFile(started.dir)).replace(
-        'type: com.example/note@1',
-        `type: com.example/note@1\nparentId: ${parent.id}`,
-      ),
-    );
-    const before = (await stack.get(id))!;
-    const outcome = await commitEdit(stack, LABEL, id, {});
-    expect(outcome.ok).toBe(true);
-    const after = (await stack.get(id))!;
-    expect(after.parentId).toBe(parent.id);
-    // A move on its own is no-bump, so the commit reports the version the
-    // record was already at rather than inventing one.
-    expect(after.version).toBe(before.version);
-    expect(outcome.message).toContain(`v${before.version}`);
-  });
-
-  it('still fences a move under ifVersion when the same commit patches content', async () => {
-    await stack.defineType('com.example/folder@1', 'Folder', {
-      name: { kind: 'string', required: true },
-    });
-    const parent = await stack.create('com.example/folder@1', { name: 'p2' });
-    const started = await editRecord(stack, LABEL, id);
-    await writeEditFile(
-      started.dir,
       (await readEditFile(started.dir))
         .replace('type: com.example/note@1', `type: com.example/note@1\nparentId: ${parent.id}`)
-        .replace(/title: .*/, 'title: Moved and renamed'),
+        .replace('tags: []', 'tags: [moved]')
+        .replace('title: Orig', 'title: Renamed'),
     );
-    // Someone else writes while the edit is open — naming `contentPatch`
-    // alongside `parentId` is what keeps the precondition live.
-    await stack.mutate(id, { contentPatch: { title: 'Elsewhere' } });
+    return { parentId: parent.id, dir: started.dir };
+  }
+
+  const spyOnWrites = () => ({
+    parent: vi.spyOn(stack, 'setParent'),
+    tags: vi.spyOn(stack, 'editAssociations'),
+    content: vi.spyOn(stack, 'patchContent'),
+  });
+
+  it('writes parent, then tags, then only the changed content, each fenced', async () => {
+    const { parentId } = await editAllThree();
+    const spy = spyOnWrites();
+
+    expect((await commitEdit(stack, LABEL, id, {})).ok).toBe(true);
+
+    expect(spy.parent).toHaveBeenCalledExactlyOnceWith(id, parentId, { ifVersion: 1 });
+    expect(spy.tags).toHaveBeenCalledExactlyOnceWith(
+      id,
+      [{ op: 'add', association: { kind: 'tag', label: 'moved' } }],
+      { ifVersion: 1 },
+    );
+    expect(spy.content).toHaveBeenCalledExactlyOnceWith(id, { title: 'Renamed' }, { ifVersion: 1 });
+    const order = [spy.parent, spy.tags, spy.content].map((s) => s.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+  });
+
+  it('writes nothing for a file saved unchanged', async () => {
+    await editRecord(stack, LABEL, id);
+    const spy = spyOnWrites();
 
     const outcome = await commitEdit(stack, LABEL, id, {});
-    expect(outcome.ok).toBe(false);
-    expect(outcome.message).toMatch(/Conflict:/);
+
+    expect(outcome.message).toContain('v1');
+    for (const s of Object.values(spy)) expect(s).not.toHaveBeenCalled();
+  });
+
+  it('keeps the copy when the content write fails after the move, and commits again', async () => {
+    const { parentId } = await editAllThree();
+    vi.spyOn(stack, 'patchContent').mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(commitEdit(stack, LABEL, id, {})).rejects.toThrow('connection lost');
+    expect((await stack.get(id))?.parentId).toBe(parentId);
+    expect((await stack.get(id))?.version).toBe(1);
+    expect(await editStatus(LABEL)).toMatch(/open/);
+
+    expect((await commitEdit(stack, LABEL, id, {})).ok).toBe(true);
+    expect((await stack.get(id))?.content.title).toBe('Renamed');
+    expect((await stack.get(id))?.associations).toEqual([{ kind: 'tag', label: 'moved' }]);
+    expect(await editStatus(LABEL)).toBe('No edits in progress.');
+  });
+
+  it('refuses every aspect of a stale edit until --force', async () => {
+    const { parentId } = await editAllThree();
+    await stack.patchContent(id, { title: 'Elsewhere' });
+
+    const conflict = await commitEdit(stack, LABEL, id, {});
+    expect(conflict.message).toMatch(/Conflict:/);
     expect((await stack.get(id))?.parentId).toBeUndefined();
+    expect((await stack.get(id))?.associations ?? []).toEqual([]);
+    expect(await editStatus(LABEL)).toMatch(/open/);
+
+    expect((await commitEdit(stack, LABEL, id, { force: true })).ok).toBe(true);
+    expect((await stack.get(id))?.parentId).toBe(parentId);
+    expect((await stack.get(id))?.content.title).toBe('Renamed');
   });
 
   it('surfaces a nonexistent parentId as a kept-copy failure, not a crash', async () => {

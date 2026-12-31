@@ -10,12 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import type { Stack } from '@haverstack/core';
 import { inferContentTypeFromFilename } from '@haverstack/core/wire';
-
-async function requireRecord(stack: Stack, id: string) {
-  const record = await stack.get(id);
-  if (!record) throw new Error(`No record "${id}".`);
-  return record;
-}
+import { requireLiveRecord } from '../lookup.js';
 
 export async function attachAdd(
   stack: Stack,
@@ -23,7 +18,7 @@ export async function attachAdd(
   label: string,
   filePath: string,
 ): Promise<string> {
-  await requireRecord(stack, id);
+  await requireLiveRecord(stack, id);
 
   let bytes: Uint8Array;
   try {
@@ -34,16 +29,21 @@ export async function attachAdd(
 
   const name = basename(filePath);
   const mimeType = inferContentTypeFromFilename(name) ?? 'application/octet-stream';
-  const attachment = await stack.putAttachment(bytes, mimeType, name);
+  const attachment = await stack.putAttachment(bytes, { mimeType, filename: name });
   // `attachmentRecordId` names the upload this particular reference came
   // from, so a filename lookup resolves to it rather than to whichever
   // other record happened to upload the same bytes.
-  await stack.associate(id, {
-    kind: 'attachment',
-    label,
-    fileId: attachment.content.fileId,
-    attachmentRecordId: attachment.id,
-  });
+  await stack.editAssociations(id, [
+    {
+      op: 'add',
+      association: {
+        kind: 'attachment',
+        label,
+        fileId: attachment.content.fileId,
+        attachmentRecordId: attachment.id,
+      },
+    },
+  ]);
   return `${id}: attached "${name}" (${attachment.content.fileId.slice(0, 12)}…) as "${label}".`;
 }
 
@@ -53,8 +53,10 @@ export async function attachRemove(
   label: string,
   fileId: string,
 ): Promise<string> {
-  const before = await requireRecord(stack, id);
-  const after = await stack.dissociate(id, { kind: 'attachment', label, fileId });
+  const before = await requireLiveRecord(stack, id);
+  const after = await stack.editAssociations(id, [
+    { op: 'remove', association: { kind: 'attachment', label, fileId } },
+  ]);
   if ((after.associations ?? []).length === (before.associations ?? []).length) {
     return `${id}: no "${label}" attachment for ${fileId.slice(0, 12)}… — nothing to detach.`;
   }

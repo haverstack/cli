@@ -96,3 +96,17 @@ describe('validateAgainstSchema', () => {
     expect(out.some((m) => m.startsWith('blob.a.b:'))).toBe(true);
   });
 });
+
+describe('values core would refuse', () => {
+  it('holds an enum to its declared values', () => {
+    const schema = { state: { kind: 'enum' as const, values: ['open', 'done'] } };
+    expect(validateAgainstSchema({ state: 'done' }, schema)).toEqual([]);
+    expect(validateAgainstSchema({ state: 'later' }, schema)).toEqual([
+      { path: 'state', message: 'expected one of "open", "done", got "later"' },
+    ]);
+  });
+
+  it('refuses a number that is not finite', () => {
+    expect(validateAgainstSchema({ n: NaN }, { n: { kind: 'number' } })).toHaveLength(1);
+  });
+});

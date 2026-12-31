@@ -84,9 +84,11 @@ describe('renderRecord', () => {
       associations: [
         { kind: 'tag', label: 'starred' },
         { kind: 'tag', label: 'work' },
-        { kind: 'relationship', label: 'blocks', target: { scope: 'record', recordId: 'zzz' } },
+        { kind: 'relationship', label: 'blocks', target: { kind: 'record', recordId: 'zzz' } },
       ],
       permissions: [{ kind: 'anyone', label: 'read' }],
+      createdBy: { subjectId: 'did:key:zAlice' },
+      updatedBy: { subjectId: 'did:key:zAlice', principalId: 'did:key:zApp' },
     };
     const fm = frontMatter(renderRecord(record, noteType));
     expect(fm.tags).toEqual(['starred', 'work']);
@@ -94,6 +96,9 @@ describe('renderRecord', () => {
     expect(ro.version).toBe(3);
     expect(ro.associations).toHaveLength(1);
     expect(ro.permissions).toEqual([{ kind: 'anyone', label: 'read' }]);
+    expect(ro.createdBy).toEqual(record.createdBy);
+    // Same subject through a different principal is a different actor.
+    expect(ro.updatedBy).toEqual(record.updatedBy);
   });
 
   it('marks a soft-deleted record in _readonly', () => {

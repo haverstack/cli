@@ -15,25 +15,29 @@ let id: string;
 let dir: string;
 
 beforeEach(async () => {
-  stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/note@1', 'Note', { title: { kind: 'string' } });
+  stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/note@1',
+    name: 'Note',
+    schema: { title: { kind: 'string' } },
+  });
   id = (await stack.create('com.example/note@1', { title: 'A' })).id;
   dir = await mkdtemp(join(tmpdir(), 'hstack-attach-'));
 });
 
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
+const attach = (recordId: string, ref: { fileId: string; attachmentRecordId?: string }) =>
+  stack.editAssociations(recordId, [
+    { op: 'add', association: { kind: 'attachment', label: 'embed', ...ref } },
+  ]);
+
 async function embed(bytes: string, filename?: string) {
-  const attachment = await stack.putAttachment(
-    new TextEncoder().encode(bytes),
-    'text/plain',
+  const attachment = await stack.putAttachment(new TextEncoder().encode(bytes), {
+    mimeType: 'text/plain',
     filename,
-  );
-  await stack.associate(id, {
-    kind: 'attachment',
-    label: 'embed',
-    fileId: attachment.content.fileId,
   });
+  await attach(id, { fileId: attachment.content.fileId });
   return attachment.content.fileId;
 }
 
@@ -69,21 +73,17 @@ describe('downloadEmbeds', () => {
     const otherId = (await stack.create('com.example/note@1', { title: 'B' })).id;
     const bytes = new TextEncoder().encode('identical bytes');
 
-    const first = await stack.putAttachment(bytes, 'text/plain', 'first.txt');
-    await stack.associate(id, {
-      kind: 'attachment',
-      label: 'embed',
-      fileId: first.content.fileId,
-      attachmentRecordId: first.id,
+    const first = await stack.putAttachment(bytes, {
+      mimeType: 'text/plain',
+      filename: 'first.txt',
     });
+    await attach(id, { fileId: first.content.fileId, attachmentRecordId: first.id });
 
-    const second = await stack.putAttachment(bytes, 'text/plain', 'second.txt');
-    await stack.associate(otherId, {
-      kind: 'attachment',
-      label: 'embed',
-      fileId: second.content.fileId,
-      attachmentRecordId: second.id,
+    const second = await stack.putAttachment(bytes, {
+      mimeType: 'text/plain',
+      filename: 'second.txt',
     });
+    await attach(otherId, { fileId: second.content.fileId, attachmentRecordId: second.id });
     expect(first.content.fileId).toBe(second.content.fileId); // same content, same fileId
 
     const otherDir = await mkdtemp(join(tmpdir(), 'hstack-attach-'));
@@ -134,7 +134,7 @@ describe('reconcileAttachments', () => {
   });
 
   it('leaves an unrelated (non-embed) association alone', async () => {
-    await stack.associate(id, { kind: 'tag', label: 'keep' });
+    await stack.editAssociations(id, [{ op: 'add', association: { kind: 'tag', label: 'keep' } }]);
     await writeFile(join(dir, 'a.txt'), 'content');
     await reconcileAttachments(stack, id, dir);
     const record = await stack.get(id);
@@ -155,17 +155,19 @@ describe('attachmentFilenames', () => {
     const otherId = (await stack.create('com.example/note@1', { title: 'B' })).id;
     const bytes = new TextEncoder().encode('identical bytes');
 
-    const first = await stack.putAttachment(bytes, 'text/plain', 'first.txt');
-    const firstAssoc = await stack.associate(id, {
-      kind: 'attachment',
-      label: 'embed',
+    const first = await stack.putAttachment(bytes, {
+      mimeType: 'text/plain',
+      filename: 'first.txt',
+    });
+    const firstAssoc = await attach(id, {
       fileId: first.content.fileId,
       attachmentRecordId: first.id,
     });
-    const second = await stack.putAttachment(bytes, 'text/plain', 'second.txt');
-    const secondAssoc = await stack.associate(otherId, {
-      kind: 'attachment',
-      label: 'embed',
+    const second = await stack.putAttachment(bytes, {
+      mimeType: 'text/plain',
+      filename: 'second.txt',
+    });
+    const secondAssoc = await attach(otherId, {
       fileId: second.content.fileId,
       attachmentRecordId: second.id,
     });
@@ -177,11 +179,7 @@ describe('attachmentFilenames', () => {
   });
 
   it('omits an entry it cannot resolve a filename for, rather than throwing', async () => {
-    const record = await stack.associate(id, {
-      kind: 'attachment',
-      label: 'embed',
-      fileId: 'f'.repeat(64), // no upload behind it
-    });
+    const record = await attach(id, { fileId: 'f'.repeat(64) }); // no upload behind it
     const names = await attachmentFilenames(stack, record.associations);
     expect(names.size).toBe(0);
   });

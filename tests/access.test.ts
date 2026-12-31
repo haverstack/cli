@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Stack } from '@haverstack/core';
 import { MemoryAdapter } from '@haverstack/core/testing';
 import {
@@ -16,8 +16,12 @@ let id: string;
 const perms = async () => (await stack.get(id))?.permissions ?? [];
 
 beforeEach(async () => {
-  stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/note@1', 'Note', { title: { kind: 'string' } });
+  stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/note@1',
+    name: 'Note',
+    schema: { title: { kind: 'string' } },
+  });
   id = (await stack.create('com.example/note@1', { title: 'A' })).id;
 });
 
@@ -45,8 +49,8 @@ describe('permAdd', () => {
     await permAdd(stack, id, 'did:key:z1', true, false);
     await permAdd(stack, id, 'did:key:z1', false, true);
     expect(await perms()).toEqual([
-      { kind: 'permission', label: 'read', grantee: { scope: 'entity', entityId: 'did:key:z1' } },
-      { kind: 'permission', label: 'write', grantee: { scope: 'entity', entityId: 'did:key:z1' } },
+      { kind: 'permission', label: 'read', grantee: { kind: 'entity', entityId: 'did:key:z1' } },
+      { kind: 'permission', label: 'write', grantee: { kind: 'entity', entityId: 'did:key:z1' } },
     ]);
   });
 
@@ -57,17 +61,17 @@ describe('permAdd', () => {
       {
         kind: 'permission',
         label: 'read',
-        grantee: { scope: 'group', groupId: 'g1', role: 'member' },
+        grantee: { kind: 'group', groupId: 'g1', role: 'member' },
       },
       {
         kind: 'permission',
         label: 'read',
-        grantee: { scope: 'group', groupId: 'g1', role: 'admin' },
+        grantee: { kind: 'group', groupId: 'g1', role: 'admin' },
       },
       {
         kind: 'permission',
         label: 'write',
-        grantee: { scope: 'group', groupId: 'g1', role: 'admin' },
+        grantee: { kind: 'group', groupId: 'g1', role: 'admin' },
       },
     ]);
   });
@@ -76,7 +80,7 @@ describe('permAdd', () => {
     await expect(permAdd(stack, id, 'group:g1', true, false)).rejects.toThrow(/names no role/);
   });
 
-  it('grants read before write, so --read --write together is accepted', async () => {
+  it('accepts --read --write together', async () => {
     await permAdd(stack, id, 'did:key:z1', true, true);
     expect((await perms()).map((p) => p.label)).toEqual(['read', 'write']);
   });
@@ -115,11 +119,11 @@ describe('permRemove', () => {
     await permAdd(stack, id, 'did:key:z1', true, true);
     await permRemove(stack, id, 'did:key:z1', false, true);
     expect(await perms()).toEqual([
-      { kind: 'permission', label: 'read', grantee: { scope: 'entity', entityId: 'did:key:z1' } },
+      { kind: 'permission', label: 'read', grantee: { kind: 'entity', entityId: 'did:key:z1' } },
     ]);
   });
 
-  it('withdraws every bit when neither is named, write first', async () => {
+  it('withdraws every bit when neither is named', async () => {
     await permAdd(stack, id, 'did:key:z1', true, true);
     await permRemove(stack, id, 'did:key:z1', false, false);
     expect(await perms()).toEqual([]);
@@ -133,6 +137,33 @@ describe('permRemove', () => {
   it('is a no-op message when there is nothing to remove', async () => {
     const msg = await permRemove(stack, id, 'did:key:zNobody', false, false);
     expect(msg).toMatch(/nothing to do/);
+  });
+});
+
+describe('one editAccess call per command', () => {
+  it('moves read and write together on add and on rm', async () => {
+    const spy = vi.spyOn(stack, 'editAccess');
+    const element = (label: 'read' | 'write') => ({
+      kind: 'permission',
+      label,
+      grantee: { kind: 'entity', entityId: 'did:key:z1' },
+    });
+
+    await permAdd(stack, id, 'did:key:z1', true, true);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toEqual([
+      { op: 'add', association: element('read') },
+      { op: 'add', association: element('write') },
+    ]);
+
+    spy.mockClear();
+    await permRemove(stack, id, 'did:key:z1', false, false);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toEqual([
+      { op: 'remove', association: element('read') },
+      { op: 'remove', association: element('write') },
+    ]);
+    expect(await perms()).toEqual([]);
   });
 });
 
@@ -153,69 +184,99 @@ describe('permList', () => {
 
 describe('grantAdd / grantRemove / grantList', () => {
   it('grants and lists a create+read-own bundle for an entity', async () => {
-    await grantAdd(stack, 'com.example/note@1', 'did:key:zApp', ['create', 'read-own']);
+    await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create', 'read-own']);
     const listing = await grantList(stack);
-    expect(listing).toMatch(/com\.example\/note@1/);
+    expect(listing).toMatch(/com\.example\/note/);
     expect(listing).toMatch(/create, read-own/);
   });
 
   it('supports an authenticated (default) grant', async () => {
-    await grantAdd(stack, 'com.example/note@1', 'authenticated', ['create']);
+    await grantAdd(stack, 'com.example/note', 'authenticated', ['create']);
     expect(await grantList(stack)).toMatch(/authenticated/);
   });
 
   it('names one role on a group grant, and keeps member and admin apart', async () => {
-    await grantAdd(stack, 'com.example/note@1', 'group:g1/member', ['create']);
-    await grantAdd(stack, 'com.example/note@1', 'group:g1/admin', ['read-any']);
+    await grantAdd(stack, 'com.example/note', 'group:g1/member', ['create']);
+    await grantAdd(stack, 'com.example/note', 'group:g1/admin', ['read-any']);
     expect(await grantList(stack, undefined, 'group:g1/admin')).toMatch(
       /group:g1\/admin\s+read-any/,
     );
-    // `--role any` is the listing-only widening.
+    // `group:<id>/any` is the listing-only widening.
     expect((await grantList(stack, undefined, 'group:g1/any')).split('\n')).toHaveLength(3);
   });
 
   it('requires a role alongside a group when granting', async () => {
-    await expect(grantAdd(stack, 'com.example/note@1', 'group:g1', ['create'])).rejects.toThrow(
+    await expect(grantAdd(stack, 'com.example/note', 'group:g1', ['create'])).rejects.toThrow(
       /names no role/,
     );
   });
 
   it('refuses the listing-only `any` role on a grant', async () => {
-    await expect(grantAdd(stack, 'com.example/note@1', 'group:g1/any', ['create'])).rejects.toThrow(
+    await expect(grantAdd(stack, 'com.example/note', 'group:g1/any', ['create'])).rejects.toThrow(
       /`any` is for `grant ls`/,
     );
   });
 
-  it('filters listGrants by typeId', async () => {
-    await grantAdd(stack, 'com.example/note@1', 'did:key:zApp', ['create']);
-    await stack.defineType('com.example/task@1', 'Task', { title: { kind: 'string' } });
-    await grantAdd(stack, 'com.example/task@1', 'did:key:zApp', ['create']);
-    const listing = await grantList(stack, 'com.example/task@1');
-    expect(listing).toContain('com.example/task@1');
-    expect(listing).not.toContain('com.example/note@1');
+  it('filters the listing by base id', async () => {
+    await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create']);
+    await stack.defineType({
+      id: 'com.example/task@1',
+      name: 'Task',
+      schema: { title: { kind: 'string' } },
+    });
+    await grantAdd(stack, 'com.example/task', 'did:key:zApp', ['create']);
+    const listing = await grantList(stack, 'com.example/task');
+    expect(listing).toContain('com.example/task');
+    expect(listing).not.toContain('com.example/note');
   });
 
   it('revokes what it granted, and reports how many it withdrew', async () => {
-    await grantAdd(stack, 'com.example/note@1', 'did:key:zApp', ['create']);
-    const msg = await grantRemove(stack, 'com.example/note@1', 'did:key:zApp', ['create']);
+    await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create']);
+    const msg = await grantRemove(stack, 'com.example/note', 'did:key:zApp', ['create']);
     expect(msg).toMatch(/Revoked 1 grant/);
     expect(await grantList(stack)).toBe('No grants.');
   });
 
   it('says so when a revoke matches nothing', async () => {
-    const msg = await grantRemove(stack, 'com.example/note@1', 'did:key:zNobody', ['create']);
+    const msg = await grantRemove(stack, 'com.example/note', 'did:key:zNobody', ['create']);
     expect(msg).toMatch(/nothing to revoke/);
   });
 
   it('surfaces core’s own dependency error for a mutate action with no read companion', async () => {
     await expect(
-      grantAdd(stack, 'com.example/note@1', 'did:key:zApp', ['update-any']),
+      grantAdd(stack, 'com.example/note', 'did:key:zApp', ['update-any']),
     ).rejects.toThrow(/requires "read-any"/);
   });
 
   it('refuses a target `grant` cannot name', async () => {
-    await expect(grantAdd(stack, 'com.example/note@1', 'anyone', ['create'])).rejects.toThrow(
+    await expect(grantAdd(stack, 'com.example/note', 'anyone', ['create'])).rejects.toThrow(
       /not something `grant` can name/,
     );
+  });
+
+  it('shows core’s refusal of a versioned type id, and writes nothing', async () => {
+    const refusal = await stack
+      .grantType('com.example/note@1', { grantee: { kind: 'authenticated' }, actions: ['create'] })
+      .catch((err: Error) => err.message);
+    await expect(
+      grantAdd(stack, 'com.example/note@1', 'authenticated', ['create']),
+    ).rejects.toThrow(refusal as string);
+    await expect(
+      grantRemove(stack, 'com.example/note@1', 'authenticated', ['create']),
+    ).rejects.toThrow(/baseId/);
+    expect(await grantList(stack)).toBe('No grants.');
+  });
+
+  it('refuses a versioned --type rather than listing nothing', async () => {
+    await expect(grantList(stack, 'com.example/note@1')).rejects.toThrow(/takes a base id/);
+  });
+
+  it('adds, lists and removes a grant on a base id', async () => {
+    await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create']);
+    expect(await grantList(stack, 'com.example/note')).toMatch(
+      /com\.example\/note\s+did:key:zApp\s+create/,
+    );
+    await grantRemove(stack, 'com.example/note', 'did:key:zApp', ['create']);
+    expect(await grantList(stack, 'com.example/note')).toBe('No grants.');
   });
 });

@@ -49,10 +49,14 @@ function run(...args) {
 }
 
 async function main() {
-  const seed = await Stack.create(
-    await LocalAdapter.initialize({ path: dbPath, entityId: 'did:key:zSmoke' }),
+  const seed = await Stack.open(
+    await LocalAdapter.open({ path: dbPath, create: 'exclusive', ownerEntityId: 'did:key:zSmoke' }),
   );
-  await seed.defineType(TYPE_ID, 'Item', { body: { kind: 'text', required: true } });
+  await seed.defineType({
+    id: TYPE_ID,
+    name: 'Item',
+    schema: { body: { kind: 'text', required: true } },
+  });
   await seed.close();
 
   const types = JSON.parse(run('types', '--json'));
