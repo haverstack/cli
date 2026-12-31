@@ -31,6 +31,7 @@ Write these down now. They are shown once and stored nowhere.
   Recovery kit:                                           shadow pistol academic …
   Your DID:  did:key:z6MkpTq…R4wa
   This device can act for you. Delegation zdpuA7…k2  (write this beside the identity phrase)
+  Successor file: ./R4wa.successor  (not secret; copy it off this machine, with the kit)
   Kept here: a device key. The identity's own key is not stored.
 
 $ hstack stack new home ~/notes/home.db --owner-name "Rae"
@@ -53,7 +54,7 @@ $ hstack new note "Water the plants"
 $ hstack new note                       # editor opens; closing it saves
 1k3f9r8c2wnh
 
-$ hstack new task --set title="Renew passport" --tag errand
+$ hstack new task --set title="Renew passport" --set done=false --tag errand
 1k3fa04t5gje
 
 $ hstack ls
@@ -80,7 +81,7 @@ $ hstack undelete 1k3f9r8c2wnh
 $ hstack log 1k3f9r8c2wnh
 SEQ  WHEN        VERSION  WHAT
 1    12-31 09:02  1       create
-2    12-31 09:40  2       patch: body
+2    12-31 09:40  2       patch
 3    12-31 10:05  3       delete
 4    12-31 10:06  4       undelete
 
@@ -104,6 +105,8 @@ Stack: (none)    You: did:key:z6MksAm…9fQe
 
 $ hstack stack add club https://club.example         # Rae
 $ hstack stack use club
+$ hstack --as-identity type define --commons note    # once per stack
+Identity phrase: ▊
 $ hstack new note "Reading list for January"
 1k3fd4m8s6pz
 $ hstack alias add @sam did:key:z6MksAm…9fQe
@@ -118,7 +121,7 @@ $ hstack access ls 1k3fd4m8s6pz
 On this record
   read   did:key:z6MksAm…9fQe  @sam
 Through grants on note
-  (none)
+  not shown: listing grants needs your identity's own key (--as-identity)
 
 $ hstack --as-identity access add 1k3fd4m8s6pz --to anyone     # publish it
 $ hstack --as-identity access rm 1k3fd4m8s6pz --to anyone      # and take it back
@@ -205,18 +208,19 @@ $ hstack -s club app uninstall com.example.reader
 ### Backing up
 
 ```console
-$ hstack stack copy home ~/backup/home-2026-12-31.db
+$ hstack stack copy home ~/backup/2026-12-31/home.db
 Copied 214 records, 6 types, 31 files (48 MB). Version history and journal included.
-$ hstack -s ~/backup/home-2026-12-31.db ls --limit 3        # it is a working stack
+The backup is the whole folder: home.db and attachments/.
+$ hstack -s ~/backup/2026-12-31/home.db ls --limit 3        # it is a working stack
 ```
 
-A hosted stack copies the same way, signed in as its owner: `hstack stack copy club club.db`
+A hosted stack copies the same way, signed in as its owner: `hstack stack copy club club/club.db`
 (add `--as-identity` from a device key).
 Keys are not in the copy; your phrases are what back those up.
 
 ### Losing a laptop
 
-Local file: copy a backup onto the new machine and `hstack stack add home <file>`.
+Local file: copy the backup folder onto the new machine and `hstack stack add home <file>`.
 Hosted stack, on the new machine:
 
 ```console
@@ -231,10 +235,10 @@ Revoked. The old laptop is refused from its next request.
 ```
 
 If the lost machine held your identity's own key (`identity add`), or you did not write its
-delegation id down, revoking is not enough or not possible. Run `hstack identity recover`
-with your recovery kit: it ends every delegation the old identity signed and moves your
-access to a new identity. It works once, and only in stacks where you ran
-`identity commit`.
+delegation id down, revoking is not enough or not possible. Run
+`hstack identity recover R4wa.successor` and type your recovery kit: it ends every delegation
+the old identity signed and moves your access to a new identity. It needs the successor file
+as well as the kit, works once, and only in stacks where you ran `identity commit`.
 
 ### Agent: learning the tool
 
@@ -253,7 +257,7 @@ $ hstack type show task --json
 ```console
 $ hstack key new agent
 did:key:z6MkaGt…2mKd
-$ hstack stack new work ./work.db --owner agent --json
+$ hstack stack new work ./agent/work.db --owner agent --json
 $ hstack -s work type define --commons note --json
 $ hstack -s work type define - --json <<'EOF'
 {"id":"com.example.work/ticket@1","name":"Ticket",
@@ -359,7 +363,7 @@ Each means this everywhere it appears.
 | `--to <target>`                           | What it is directed at: who receives access, a key or token; what a link points at; the type a migration moves to |
 | `--by <who>`                              | The author of a record                                                                                            |
 | `--via <who>`                             | The app or device that wrote a record for its author                                                              |
-| `--type <type>`                           | What type. Repeatable where it filters                                                                            |
+| `--type <type>`                           | What type. Repeatable where it filters or limits                                                                  |
 | `--in <id\|root>`                         | The containing record                                                                                             |
 | `--tag <tag>`                             | A tag (repeatable)                                                                                                |
 | `--label <label>`                         | The label of a link, attached file or token                                                                       |
@@ -382,6 +386,8 @@ Each means this everywhere it appears.
 | `--fingerprint <f>`                       | The exact plan being approved                                                                                     |
 | `--shares <k/n>`                          | Split into `n` phrases, any `k` of which rebuild the key                                                          |
 | `-o <file>`                               | Where to write output that is a file                                                                              |
+| `--body-field <field>`                    | Which text field is the body                                                                                      |
+| `--explorer`                              | Also open a file manager on the draft                                                                             |
 
 `--data` takes a whole document wherever one is needed (a content patch, a charter's rules).
 `--can` is the one flag whose words depend on its object, because core's do: record access
@@ -390,8 +396,9 @@ is `read`, `write`; type grants are `create`, `read-own`, `read-any`, `update-ow
 `delete`.
 
 Positional exceptions, each for the most frequent use of a command: `new <type> [body]`,
-`ls [type]` (same as `--type`), and `member add <group> <who>`, where the person is the
-thing added, as a tag is in `tag add`.
+`ls [type]` and `watch [type]` (same as `--type`), and `member add <group> <who>` and
+`charter propose <group> <action> [who]`, where the person is the thing acted on, as a tag is
+in `tag add`, not a target it is directed at.
 
 ### Naming things
 
@@ -466,24 +473,29 @@ Help      help
 | `draft purge [id]`  | `--stale` (every draft whose file is gone; not confirmed, nothing is lost)                                                  | `hstack draft purge --stale`            | changed | P     |
 
 `<id>…` takes several ids, or `-` for ids on stdin. `new` prints the new id and nothing else.
+`show --version` with the current number shows the record as it is. `migrate` starts from
+the current content, applies the content flags and validates the result against `--to`.
 
 **Content flags** are `--set`, `--unset`, `--data`, `--body` and `--body-file`.
 
 **How `new` and `edit` write:**
 
-1. With a positional body or any content flag, tag or placement flag: write now. No editor.
+1. With a positional body or a content flag: write now. No editor. `edit` also writes now
+   for `--in`, `--unlisted` or `--listed` alone; on `new`, those and `--tag` apply to the new
+   record however its content is written.
 2. With none, at a terminal: open the editor, wait, save when it closes. A validation error
    reopens the editor. Anything else that stops the save keeps a **draft**.
-3. With `--draft`: write the draft file, open the editor without waiting, print the path.
-   `draft save` writes it. This is the long-writing and detached-editor path.
+3. With `--draft`: write the draft file, open it and print the path; `draft save` writes it.
+   A GUI editor is left running. A terminal editor cannot be, so it is waited for, and
+   without a terminal it is not launched. This is the long-writing path.
 4. With none and no terminal: a usage error naming 1 and 3.
 
 - An editor that returns with the file unchanged writes nothing and keeps the draft, and
   says to set a waiting command (`code --wait`).
 - `edit <id>` on a record with a draft reopens the draft.
 - A draft save is checked against the version the draft started from.
-- `--set` values are read by the field's kind: strings as written; numbers, booleans,
-  arrays and objects as JSON. A patch replaces each named top-level field whole.
+- `--set` values are read by the field's kind: numbers, booleans, arrays and objects as
+  JSON, everything else as written. A patch replaces each named top-level field whole.
 - A call that changes content and placement or listing makes one write each, content first.
   A failure says what was and was not done.
 
@@ -513,11 +525,16 @@ All combine. Content filters and `--search` depend on what the stack supports.
 | `--include-unlisted`                     | Unlisted records too (owner only)                        | new     |
 
 Order and output: `--sort createdAt|updatedAt|version|content.<field>` (default: newest
-created first), `--asc`, `--desc`, `--limit`, `--cursor`, `--ids` (ids only, one a line).
+created first; a named sort ascends), `--asc`, `--desc`, `--limit`, `--cursor`, `--ids` (ids
+only, one a line).
+
+A `--where` value is read as `--set` reads it when one type is named; otherwise as JSON if it
+parses, else as a string (`--where 'code="42"'` forces a string).
 
 ### Parts of a record
 
-`<record>` is one id, or `-` for ids on stdin. All new writes here leave `version` alone.
+`<record>` is one id, or `-` for ids on stdin. These writes leave `version` alone. Those
+that change a record (`tag`, `link`, `file add|rm`) also take `--if-version`.
 
 | Command                                  | Flags                           | Example                                        | Today   | Needs |
 | ---------------------------------------- | ------------------------------- | ---------------------------------------------- | ------- | ----- |
@@ -532,6 +549,11 @@ created first), `--asc`, `--desc`, `--limit`, `--cursor`, `--ids` (ids only, one
 | `file get <record> <name>` or `<fileId>` | `-o`                            | `hstack file get 1k3… cover.jpg -o c.jpg`      | new     |       |
 | `file purge <fileId>…`                   |                                 | `hstack file purge 4be1…`                      | new     | P     |
 | `file gc`                                | `--purge`, `--grace <duration>` | `hstack file gc --purge`                       | new     | P     |
+
+- `file add` reads 64 hex characters as a fileId; write `./<name>` to force a path.
+- `file get` without `-o` writes the recorded filename in the current directory; `-o -`
+  writes to stdout, and `--json` needs a file. A name matching two files is refused.
+- `-o` never overwrites an existing file, here or elsewhere.
 
 `file gc` only reports unless `--purge` is given. A file nothing refers to is kept for
 `--grace` (default 24h). Every upload's metadata is also a record: `hstack ls _attachment`.
@@ -567,6 +589,11 @@ type**.
 
 - `access ls <record>` shows what is on the record and, separately, the grants on its type.
   It does not compute who ends up with what; core decides that.
+- `access add|rm <record>` take `--if-version`, so that publishing widens access only over
+  the content you reviewed.
+- On a hosted stack, listing and withdrawing grants is for the owner acting alone, since
+  core reads unlisted grants too. Anyone else gets the record's own permissions, with
+  core's refusal of the grants as a warning.
 - `access ls` with no record lists type grants. `--to <did>` lists grants that cover that
   DID, groups and `authenticated` included. Record access cannot be searched by person:
   core has no such filter.
@@ -635,8 +662,11 @@ reach them. These commands cover what general ones would get wrong.
   a terminal, then apply that plan's fingerprint. Without a terminal they refuse.
 - Plans show the last twelve characters of the app's key, to compare with what it shows.
 - A new token is printed once, on stdout. The CLI keeps no copy.
-- On a server an app is installed only by its own request: core gives the owner no way over
-  the wire to plan for another key.
+- On a server an app is installed by its own request. Core's spec puts the owner's half of
+  a hosted install in the server's review, so `app plan|install` are for local files.
+  `app uninstall` is a set of ordinary owner writes and works on both.
+- `app request` needs a plain key: the server refuses a delegated session, a device key's
+  included.
 
 ### Stacks
 
@@ -644,17 +674,20 @@ A saved name is a **profile**: where a stack is and how you sign in to it.
 
 | Command                         | Flags                                                                                                                   | Example                                      | Today   |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------- |
-| `stack new <name> <file>`       | `--owner <did\|key name>`, `--owner-name <name>`                                                                        | `hstack stack new home ~/home.db`            | new     |
+| `stack new <name> <file>`       | `--owner <did\|key name>`, `--owner-name <name>`                                                                        | `hstack stack new home ~/notes/home.db`      | new     |
 | `stack add <name> <path\|url>`  | `--key <name>` or `--token-env <VAR>`, `--delegation <file>`, `--expect-owner <did>`, `--anonymous`, `--allow-insecure` | `hstack stack add club https://club.example` | changed |
 | `stack ls`                      |                                                                                                                         | `hstack stack ls`                            | kept    |
 | `stack use <name>`              |                                                                                                                         | `hstack stack use club`                      | kept    |
 | `stack rm <name>`               | forgets the profile; the stack and keys stay                                                                            | `hstack stack rm club`                       | kept    |
 | `stack show`                    | which stack, who you are, owner, roster, what it supports; works with no stack                                          | `hstack stack show`                          | new     |
 | `stack edit`                    | `--roster <group\|none>`                                                                                                | `hstack stack edit --roster @club`           | new     |
-| `stack copy <stack> <new-file>` |                                                                                                                         | `hstack stack copy home backup.db`           | new     |
+| `stack copy <stack> <new-file>` |                                                                                                                         | `hstack stack copy home backup/home.db`      | new     |
 
 - `stack new` without `--owner` uses the identity on this device, and refuses if there is
   not exactly one.
+- **One stack to a folder.** Core keeps a stack's files in `attachments/` beside the `.db`,
+  so two stacks there would share them, and one's `file gc` would delete the other's.
+  `stack new` and `stack copy` refuse a folder that already holds a `.db` or `attachments/`.
 - `stack add <url>` with no sign-in flag uses the key `default`, creating it, and prints its
   DID for the owner to give access to. The first profile saved becomes the default.
 - `--token-env` stores the variable's name, never its value.
@@ -669,30 +702,35 @@ A saved name is a **profile**: where a stack is and how you sign in to it.
 - A **key** is a secret on this machine: a signing key (a DID) or a group's sealing key.
 - An **identity** is a person's DID whose key is written down. A machine holds either that
   key itself, or a **device key** and the identity's delegation to it.
+- A key made for an identity keeps the delegation with it and signs in as that identity.
+  After `identity add`, profiles using that identity's device key sign as the identity itself.
 - A **profile** names one key, or one token variable.
+- The **successor file** holds an identity's DID and its successor commitment. It is not
+  secret, and recovery cannot happen without it.
 
-| Command                        | Flags                                                       | Example                                                                       | Today | Needs |
-| ------------------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------- | ----- | ----- |
-| `identity new`                 | `--shares`, `--key` (device key name, default `default`)    | `hstack identity new --shares 3/5`                                            | new   | T     |
-| `identity add <did>`           | keeps the identity's own key here; `--key`                  | `hstack identity add did:key:z6Mk…`                                           | new   | T     |
-| `identity ls`                  |                                                             | `hstack identity ls`                                                          | new   |       |
-| `identity show [did]`          | keys and delegation ids known here                          | `hstack identity show`                                                        | new   |       |
-| `identity commit`              | records the successor on your card in this stack            | `hstack identity commit`                                                      | new   | P     |
-| `identity recover`             |                                                             | `hstack identity recover`                                                     | new   | T P   |
-| `key new <name>`               | `--identity <did>` (a device key for it; terminal only)     | `hstack key new laptop --identity did:key:z6Mk…`                              | new   |       |
-| `key new <name> --sealing`     | `--shares` (terminal only)                                  | `hstack key new club --sealing --shares 3/5`                                  | new   |       |
-| `key add <name>`               | types the shares of a sealing key                           | `hstack key add club`                                                         | new   | T     |
-| `key split <name>`             | `--shares` (sealing keys only)                              | `hstack key split club --shares 3/5`                                          | new   | T     |
-| `key ls`                       | names, kinds, DIDs or key ids                               | `hstack key ls`                                                               | new   |       |
-| `key purge <name>`             |                                                             | `hstack key purge laptop`                                                     | new   | P     |
-| `delegation new`               | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o` | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
-| `delegation show <file>`       | ids, families, actions, expiry                              | `hstack delegation show bot.ucan`                                             | new   |       |
-| `delegation revoke <id\|file>` | owner only; lift with `rm` on the `_revocation` record      | `hstack delegation revoke zdpuA7…`                                            | new   |       |
+| Command                        | Flags                                                        | Example                                                                       | Today | Needs |
+| ------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------- | ----- | ----- |
+| `identity new`                 | `--shares`, `--key` (device key, default `default`), `-o`    | `hstack identity new --shares 3/5`                                            | new   | T     |
+| `identity add <did>`           | keeps the identity's own key here; `--key`                   | `hstack identity add did:key:z6Mk…`                                           | new   | T     |
+| `identity ls`                  |                                                              | `hstack identity ls`                                                          | new   |       |
+| `identity show [did]`          | keys and delegation ids here; `-o` writes the successor file | `hstack identity show`                                                        | new   |       |
+| `identity commit [file]`       | records the successor on your card in this stack             | `hstack identity commit`                                                      | new   | P     |
+| `identity recover <file>`      | the successor file; asks for the kit or shares               | `hstack identity recover R4wa.successor`                                      | new   | T P   |
+| `key new <name>`               | `--identity <did>` (a device key for it; terminal only)      | `hstack key new laptop --identity did:key:z6Mk…`                              | new   |       |
+| `key new <name> --sealing`     | `--shares` (terminal only)                                   | `hstack key new club --sealing --shares 3/5`                                  | new   |       |
+| `key add <name>`               | types the shares of a sealing key                            | `hstack key add club`                                                         | new   | T     |
+| `key split <name>`             | `--shares` (sealing keys only)                               | `hstack key split club --shares 3/5`                                          | new   | T     |
+| `key ls`                       | names, kinds, DIDs or key ids                                | `hstack key ls`                                                               | new   |       |
+| `key purge <name>`             |                                                              | `hstack key purge laptop`                                                     | new   | P     |
+| `delegation new`               | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`  | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
+| `delegation show <file>`       | ids, families, actions, expiry                               | `hstack delegation show bot.ucan`                                             | new   |       |
+| `delegation revoke <id\|file>` | owner only; lift with `rm` on the `_revocation` record       | `hstack delegation revoke zdpuA7…`                                            | new   |       |
 
 **What a device key cannot do.** It reads and writes records as you. Core keeps the rest
-for the identity itself: sharing, granting, defining types, installing apps, managing
-groups, approving a charter change, copying a stack out, and anything else only the owner
-may do. There are three ways to do those, and local files need none of them:
+for the identity itself: sharing, granting and listing grants, defining types, installing
+apps, managing groups, approving a charter change, reading the governance log, listing
+unlisted records, purging, copying a stack out, and anything else only the owner may do.
+There are three ways to do those, and local files need none of them:
 
 | Way                     | Use when             | Cost                                                 |
 | ----------------------- | -------------------- | ---------------------------------------------------- |
@@ -706,18 +744,24 @@ may do. There are three ways to do those, and local files need none of them:
   it is an admin there: `member add <roster> <device DID> --role admin`.
 - At each sign-in with a device key the CLI signs a session link naming the stack's types,
   which core requires.
-- `delegation new` signs with the profile's key, within its own reach. A delegation is not
-  secret.
+- `delegation new` signs with the profile's key, within its own reach, and requires
+  `--type` and `--can`. `-o` writes the whole chain. A delegation is not secret.
+- `delegation revoke <file>` revokes the last link, the one issued to that file's holder.
 - **The delegation id is the only handle on a lost device**, and only the machine that made
   it and you hold it. `key new --identity` and `identity new` say to write it down.
-- `identity commit` is permanent: a card's successor cannot be changed. It needs you signed
-  in as that identity or as the stack's owner (`--as-identity` from a device key). On a
-  local file it needs neither.
-- `identity recover` takes the recovery kit or shares, creates a new identity (new phrases,
-  no successor of its own), and applies the succession to this stack. Run it again with
-  `-s <other>` and `--as-identity` for each other stack that recorded the commitment; only
-  the first run asks for the kit. It works once per identity. Grants, access, group roles
-  and ownership move; authorship records do not change.
+- `identity new` writes the successor file (`-o` chooses where) and keeps a copy here. Keep
+  one with the kit and with each share.
+- `identity commit` is permanent: a card's successor cannot be changed. It takes the
+  successor file from this machine, or from `[file]` on another. It needs you signed in as
+  that identity or as the stack's owner (`--as-identity` from a device key), with a card you
+  can write. On a local file it needs no sign-in, and creates the card if there is none.
+- `identity recover` takes the successor file and the recovery kit or shares, creates a new
+  identity (new phrases, no successor of its own), and applies the succession to this stack.
+  Run it again with `-s <other>` and `--as-identity` for each other stack that recorded the
+  commitment; only the first run asks for the kit. If the file is lost, `identity show
+  <did> -o` recreates it from a stack or backup whose card you can read.
+- Recovery works once per identity. Grants, access, group roles and ownership move;
+  authorship records do not change.
 
 ### Sealed records
 
@@ -781,22 +825,23 @@ A sealed record is given as stored, with `opened: { typeId, content }` added if 
 
 ### Errors and exit codes
 
-| Exit | `error.code`                            | What to do                        |
-| ---- | --------------------------------------- | --------------------------------- |
-| 0    |                                         |                                   |
-| 1    | `network`, `timeout`, `internal`        | Retry or report                   |
-| 2    | `usage`, `bad_request`                  | Fix the command                   |
-| 3    | `not_found`                             |                                   |
-| 4    | `permission`, `auth`, `owner_mismatch`  | Sign in differently or ask        |
-| 5    | `version_conflict`                      | Read again, then retry            |
-| 6    | `conflict`, `schema_drift`, `migration` | Change what you are asking for    |
-| 7    | `validation`, `payload_too_large`       | Fix the content                   |
-| 8    | `no_terminal`, `confirmation_required`  | Run at a terminal, or add `--yes` |
-| 9    | `unsupported`                           | This stack cannot do it           |
-| 10   | `partial`                               | Read the per-id results           |
+| Exit | `error.code`                                                 | What to do                        |
+| ---- | ------------------------------------------------------------ | --------------------------------- |
+| 0    |                                                              |                                   |
+| 1    | `network`, `timeout`, `internal`                             | Retry or report                   |
+| 2    | `usage`, `bad_request`                                       | Fix the command                   |
+| 3    | `not_found`                                                  |                                   |
+| 4    | `permission`, `auth`, `owner_mismatch`, `invalid_delegation` | Sign in differently or ask        |
+| 5    | `version_conflict`                                           | Read again, then retry            |
+| 6    | `conflict`, `schema_drift`, `migration`                      | Change what you are asking for    |
+| 7    | `validation`, `payload_too_large`                            | Fix the content                   |
+| 8    | `no_terminal`, `confirmation_required`                       | Run at a terminal, or add `--yes` |
+| 9    | `unsupported`                                                | This stack cannot do it           |
+| 10   | `partial`                                                    | Read the per-id results           |
 
-Codes core defines keep core's names and messages. The CLI does not reword a refusal or
-guess a permission in advance.
+Codes core and the server define keep their names and messages; the rest are the CLI's.
+`partial` is an exit status only: `data` still holds the per-id results. The CLI does not
+reword a refusal or guess a permission in advance.
 
 ### Warnings
 
@@ -806,7 +851,7 @@ changes the exit status.
 
 ### Paging
 
-- `ls` returns 50 by default. `--limit <n>` or `all`.
+- `ls` returns 50 by default. `--limit <n>` or `all`; the CLI follows cursors to fill it.
 - A cut list always says so: a warning, and `cursor` to continue with `--cursor`.
 - `log`, `file ls` and other lists read to the end unless `--limit` is given: a shortened
   history is a wrong answer.
@@ -816,9 +861,9 @@ changes the exit status.
 
 - `--if-version` is optional on flag writes; a patch leaves unnamed fields alone anyway.
   Drafts and sealed edits are always checked.
-- Access, tags, links, files and moves do not change `version`, so a version check cannot
-  see them. Those commands report what the record now says, and `no change` if it already
-  did.
+- Access, tags, links, files and moves do not change `version`, so a version check guards
+  against changed content, not against one another. Those commands report what the record now
+  says, and `no change` if it already did.
 - With several ids, each is tried; one failure does not stop the rest.
 
 ### Times
@@ -898,7 +943,7 @@ Signed-in secrets at rest follow `design.md`: key files are `0600`.
 | People's cards                                | `new _entity`, `edit`, `ls _entity`                                          |                                                                                       |
 | Groups and roles                              | `new _group`, `member`                                                       |                                                                                       |
 | The stack's roster                            | `stack edit --roster`, `stack show`                                          | Owner only to set                                                                     |
-| Governance log                                | `log --governance`                                                           | A roster; owner or member                                                             |
+| Governance log                                | `log --governance`                                                           | A roster; owner or member; not a device key                                           |
 | Charters and ballots                          | `charter`                                                                    | Enforced only when hosted                                                             |
 | **Apps**                                      |                                                                              |                                                                                       |
 | Plan, install                                 | `app plan`, `app install`; `request` when hosted                             | Plan/install by manifest is local only                                                |
@@ -911,7 +956,7 @@ Signed-in secrets at rest follow `design.md`: key files are `0600`.
 | Identities with recovery phrases              | `identity new\|ls\|show`                                                     | Terminal to create                                                                    |
 | Add a device                                  | `key new --identity`, `identity add`                                         | Terminal                                                                              |
 | Issue, inspect, use, revoke delegations       | `delegation new\|show`, `stack add --delegation`, `delegation revoke`        | Server accepting delegations; revoke is owner                                         |
-| Recovery by succession                        | `identity commit`, `identity recover`                                        | The commitment recorded beforehand; once only                                         |
+| Recovery by succession                        | `identity commit`, `identity recover`                                        | Successor file, commitment recorded beforehand; once only                             |
 | Sealing keys, shares, sealed records          | `key new --sealing`, `key split\|add`, `new --of`                            |                                                                                       |
 | **Help**                                      |                                                                              |                                                                                       |
 | Machine-readable listing, agent guide         | `help --json`, `help guide`                                                  |                                                                                       |
@@ -919,7 +964,8 @@ Signed-in secrets at rest follow `design.md`: key files are `0600`.
 
 ### Dedicated commands over records
 
-Every record below is also reachable by `ls`, `show`, `new`, `edit` and `rm`. A dedicated
+The general commands reach the records below wherever core lets them be written (`_config`
+is never listed, and `_succession` is written only by a succession). A dedicated
 command is here for one of: **K**, it holds knowledge you would otherwise need; **M**, it
 prevents a dangerous mistake.
 
@@ -945,6 +991,7 @@ No aliases are kept.
 | Today                                         | Becomes                                     | How            |
 | --------------------------------------------- | ------------------------------------------- | -------------- |
 | `--stack`                                     | `-s, --stack`                               | kept           |
+| `--version` (the CLI's)                       | `-V`                                        | renamed        |
 | `stack add <name> --path\|--url`              | `stack add <name> <path\|url>`              | kept, reshaped |
 | `stack add --expected-owner`                  | `--expect-owner`                            | renamed        |
 | `stack ls`, `stack use`, `stack rm`           | same                                        | kept           |
@@ -972,6 +1019,7 @@ No aliases are kept.
 | `tag add`, `tag rm`                           | same; several tags, ids from stdin          | kept           |
 | `link add`, `link rm`                         | same; bare record id accepted               | kept           |
 | `perm add\|rm\|ls`                            | `access add\|rm\|ls <record>`               | merged         |
+| `perm rm` with no bits (withdraws all)        | `access rm --all`                           | changed        |
 | `perm add --read --write`                     | `--can read,write`                          | renamed        |
 | `grant add\|rm <type> <actions…>`, `grant ls` | `access add\|rm\|ls --type … --can`         | merged         |
 | `attach add <id> --label --file`              | `file add <record> <path> [--label]`        | renamed        |
@@ -986,7 +1034,8 @@ No aliases are kept.
 Each step ships whole nouns, so the CLI stays coherent after it. A step updates
 `design.md`, the README and `help`.
 
-1. **Upgrade** to core 0.50 and its adapters (`Stack.open`, `purge`). No new commands.
+1. **Upgrade** to core 0.50 and its adapters and commons (`Stack.open`, `purge`); open
+   local stacks with `delegationVerifier()` from `@haverstack/ucan`. No new commands.
 2. **Contract:** `--json` envelope, error codes, exit codes, `-V`, times, type names.
 3. **Read:** `ls` filters and paging, `show --version`, `log`, `help --json`.
 4. **Write:** content flags, save-on-close, `draft`, `undelete`, `purge`, `revert`,
@@ -997,7 +1046,8 @@ Each step ships whole nouns, so the CLI stays coherent after it. A step updates
 7. **Access:** `access` replaces `perm` and `grant`; `member`, `stack edit`,
    `log --governance`.
 8. **Owner housekeeping:** `file purge`, `file gc`, `migrate`, `watch`.
-9. **Identity:** `identity`, `key new --identity`, `--as-identity`, `delegation`.
+9. **Identity:** `identity`, `key new --identity`, `--as-identity`, `delegation`. Adds
+   `@haverstack/keys`.
 10. **Apps:** `app`, `request`, `token`. The server's request and token routes are not in
     `APIAdapter`, so the CLI calls them itself.
 11. **Groups' extras:** `charter`, sealing keys and sealed records.
@@ -1019,7 +1069,8 @@ the editor is open, so waiting holds no lock, and `--draft` keeps the long sessi
 from the journal, which covers every change; `show --version` reads an old one.
 
 **Top-level verbs, noun groups, self-listing nouns, git words.** Records are the default
-noun; everything else is `noun verb`. No noun runs bare. Git words are gone.
+noun; everything else is `noun verb`. No noun runs bare. Git words are gone; the one
+`commit` left, `identity commit`, records core's successor commitment.
 
 **`perm` and `grant`.** A person asks one question, who can do what, so there is one noun.
 The subject tells the layers apart (a record, or `--type`), and `--can` keeps core's words
