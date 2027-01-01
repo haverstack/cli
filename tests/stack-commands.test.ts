@@ -49,7 +49,8 @@ describe('stackAdd', () => {
     const before = await readFile(file);
 
     await expect(stackAdd('work', { url: 'https://x' })).rejects.toThrow(
-      `A key file already exists at ${file}`,
+      `A key file already exists at ${file}, and it won't be overwritten. ` +
+        'Choose another profile name, or move the file away.',
     );
 
     expect(await readFile(file)).toEqual(before);
