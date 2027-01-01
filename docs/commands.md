@@ -1217,9 +1217,9 @@ Each step ships whole nouns, so the CLI stays coherent after it. A step updates
 7. **Access:** `access` replaces `perm` and `grant`; `member`, `stack edit`,
    `log --governance`.
 8. **Owner housekeeping:** `file purge`, `file ls --unused`, `migrate`, `watch`.
-9. **Identity:** `identity`, `key new --identity`, `--as-identity`, `delegation`. Adds
-   `@haverstack/keys`. `identity login` needs the token a sign-in returns, which `APIAdapter`
-   keeps to itself, so the CLI does that handshake with `@haverstack/core/wire`.
+9. **Identity:** `identity`, `key new --identity`, `--as-identity`, `delegation`.
+   `identity login` needs the token a sign-in returns, which `APIAdapter` keeps to itself, so
+   the CLI does that handshake with `@haverstack/core/wire`.
 10. **Apps:** `app`, `request`, `token`. The server's request and token routes are not in
     `APIAdapter`, so the CLI calls them itself.
 11. **Groups' extras:** `charter`, sealing keys and sealed records.

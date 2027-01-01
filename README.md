@@ -30,7 +30,8 @@ A local stack file must already exist: the CLI opens stores and does not create 
 `hstack stack ls` lists profiles; `hstack stack rm <name>` removes one. Without a saved
 profile, pass `--stack <path|url|name>` per command, or set `$HAVERSTACK_STACK`.
 Authentication to a server is a DID challenge-response handshake, not a shared token —
-`stack add --url` generates a keypair on first use.
+`stack add --url` generates a keypair and never overwrites a key file: `stack rm` leaves the
+key behind, so adding that name again means choosing another or moving the file away.
 
 ## The editing loop
 
