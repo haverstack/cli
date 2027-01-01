@@ -163,13 +163,23 @@ function walkSchema(
   }
 }
 
-function walkKeys(value: unknown, prefix: string, out: FieldIssue[], depth: number): void {
+function walkKeys(
+  value: unknown,
+  prefix: string,
+  out: FieldIssue[],
+  depth: number,
+  ancestors: object[] = [],
+): void {
   if (depth > MAX_DEPTH) return;
+  if (value === null || typeof value !== 'object') return;
+  // A YAML alias to an enclosing node: following it again finds no new names,
+  // and two of them per level would double the walk up to the depth cap.
+  if (ancestors.includes(value)) return;
+  const next = [...ancestors, value];
   if (Array.isArray(value)) {
-    value.forEach((item, i) => walkKeys(item, `${prefix}[${i}]`, out, depth + 1));
+    value.forEach((item, i) => walkKeys(item, `${prefix}[${i}]`, out, depth + 1, next));
     return;
   }
-  if (value === null || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
     const path = prefix ? `${prefix}.${key}` : key;
     if (KEY_METACHARACTER_RE.test(key)) {
@@ -178,7 +188,7 @@ function walkKeys(value: unknown, prefix: string, out: FieldIssue[], depth: numb
         message: `field name contains a reserved character (${KEY_METACHARACTERS.join(' ')})`,
       });
     }
-    walkKeys(child, path, out, depth + 1);
+    walkKeys(child, path, out, depth + 1, next);
   }
 }
 

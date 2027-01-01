@@ -154,6 +154,15 @@ describe('values core would refuse', () => {
     ]);
   });
 
+  it('reports a container that holds itself more than once without walking it forever', () => {
+    const loop: unknown[] = [];
+    loop.push(loop, loop);
+    expect(paths({ blob: { kind: 'array', open: true } }, { blob: loop })).toEqual([
+      'blob[0]: expected a JSON value, got a circular reference',
+      'blob[1]: expected a JSON value, got a circular reference',
+    ]);
+  });
+
   it('refuses values YAML can express that are not plain JSON', () => {
     const schema: TypeSchema = {
       blob: { kind: 'object', open: true },

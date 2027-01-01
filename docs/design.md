@@ -315,8 +315,8 @@ Body text goes here — the schema's one `text` field.
   `date`/`record-ref`/`file-ref` round-trip as YAML scalars; `array` and `object` fields
   as nested YAML.
 - **An `enum` field lists its allowed values** wherever its kind is labelled — the
-  scaffold, `types show` and the unset fields of `edit --all` — including inside arrays and
-  objects. `edit --all` lays an unset field out as the scaffold does, commented out, so an
+  scaffold, `types show` and `renderRecord`'s `all` listing — including inside arrays and
+  objects. That listing lays an unset field out as the scaffold does, commented out, so an
   object's properties are there to uncomment. In `record.md` a list of objects has no line
   per item property, so the enums of its items are named on the list's own line.
 - **Required fields are scaffolded present; optional fields commented-out.** Discoverable
