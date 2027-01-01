@@ -688,6 +688,8 @@ type**.
   family naming that target: it writes a grant of what remains, if anything does, then withdraws the
   old one. Core refuses a grant whose update or delete lacks its matching read, so such a call
   changes nothing. No match lists what there is.
+- `access rm <record> --all` takes the place of `--to`, and removes every permission on the record.
+  Grants on its type still apply.
 - `access rm --to` matches grants naming exactly that target. One that reaches a person through a
   group shows in `access ls --to <did>`, and is withdrawn from the group.
 - On a local file, access is recorded but **not enforced**: whoever holds the file has all
@@ -824,25 +826,25 @@ on a machine you trust. The CLI holds the key in memory while it signs, and neve
   the store, before any phrase is shown or asked for. `identity new --key <name>` picks another
   when `stack add` has already made `default`.
 
-| Command                         | Flags                                                        | Example                                                                       | Today | Needs |
-| ------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------- | ----- | ----- |
-| `identity new`                  | `--shares`, `--key` (device key, default `default`), `-o`    | `hstack identity new --shares 3/5`                                            | new   | T     |
-| `identity login [did]`          | signs in to this stack as the identity, for 7 days           | `hstack -s club identity login`                                               | new   | S T   |
-| `identity logout`               | forgets this stack's login on this machine                   | `hstack -s club identity logout`                                              | new   | S     |
-| `identity approve <did>`        | lets a device's key act for you; `-o`                        | `hstack identity approve did:key:z6Mk… -o tablet.ucan`                        | new   | T     |
-| `identity ls`                   |                                                              | `hstack identity ls`                                                          | new   |       |
-| `identity show [did]`           | keys and delegation ids here; `-o` writes the successor file | `hstack identity show`                                                        | new   |       |
-| `identity set-successor [file]` | records the successor on your card in this stack             | `hstack identity set-successor`                                               | new   | P     |
-| `identity recover <file>`       | the successor file; asks for the kit or shares               | `hstack identity recover R4wa.successor`                                      | new   | T P   |
-| `key new <name>`                | `--identity <did>` (a device key for it; terminal only)      | `hstack key new laptop --identity did:key:z6Mk…`                              | new   |       |
-| `key new <name> --sealing`      | `--shares` (terminal only)                                   | `hstack key new club --sealing --shares 3/5`                                  | new   |       |
-| `key add <name>`                | types the shares of a sealing key                            | `hstack key add club`                                                         | new   | T     |
-| `key split <name>`              | `--shares` (sealing keys only)                               | `hstack key split club --shares 3/5`                                          | new   | T     |
-| `key ls`                        | names, kinds, DIDs or key ids                                | `hstack key ls`                                                               | new   |       |
-| `key purge <name>`              |                                                              | `hstack key purge laptop`                                                     | new   | P     |
-| `delegation new`                | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`  | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
-| `delegation show <file>`        | ids, families, actions, expiry                               | `hstack delegation show bot.ucan`                                             | new   |       |
-| `delegation revoke <id\|file>`  | owner only; lift with `rm` on the `_revocation` record       | `hstack delegation revoke zdpuA7…`                                            | new   |       |
+| Command                         | Flags                                                                                      | Example                                                                       | Today | Needs |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ----- | ----- |
+| `identity new`                  | `--shares`, `--key` (device key, default `default`), `-o`                                  | `hstack identity new --shares 3/5`                                            | new   | T     |
+| `identity login [did]`          | signs in to this stack as the identity, for 7 days                                         | `hstack -s club identity login`                                               | new   | S T   |
+| `identity logout`               | forgets this stack's login on this machine                                                 | `hstack -s club identity logout`                                              | new   | S     |
+| `identity approve <did>`        | lets a device's key act for you; `-o`                                                      | `hstack identity approve did:key:z6Mk… -o tablet.ucan`                        | new   | T     |
+| `identity ls`                   |                                                                                            | `hstack identity ls`                                                          | new   |       |
+| `identity show [did]`           | keys and delegation ids here; `-o` writes the successor file                               | `hstack identity show`                                                        | new   |       |
+| `identity set-successor [file]` | records the successor on your card in this stack                                           | `hstack identity set-successor`                                               | new   | P     |
+| `identity recover <file>`       | the successor file; asks for the kit or shares                                             | `hstack identity recover R4wa.successor`                                      | new   | T P   |
+| `key new <name>`                | `--identity <did>` (a device key for it; terminal only)                                    | `hstack key new laptop --identity did:key:z6Mk…`                              | new   |       |
+| `key new <name> --sealing`      | `--shares` (terminal only)                                                                 | `hstack key new club --sealing --shares 3/5`                                  | new   |       |
+| `key add <name>`                | types the shares of a sealing key                                                          | `hstack key add club`                                                         | new   | T     |
+| `key split <name>`              | `--shares` (sealing keys only)                                                             | `hstack key split club --shares 3/5`                                          | new   | T     |
+| `key ls`                        | names, kinds, DIDs or key ids                                                              | `hstack key ls`                                                               | new   |       |
+| `key purge <name>`              |                                                                                            | `hstack key purge laptop`                                                     | new   | P     |
+| `delegation new`                | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`                                | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
+| `delegation show <file>`        | ids, families, actions, expiry                                                             | `hstack delegation show bot.ucan`                                             | new   |       |
+| `delegation revoke <id\|file>`  | owner only (`--as-identity` from a device key); lift with `rm` on the `_revocation` record | `hstack delegation revoke zdpuA7…`                                            | new   |       |
 
 **What a device key cannot do.** It reads and writes records as you. Core keeps the rest
 for the identity itself: sharing, making a record unlisted or listed (`new --unlisted`
@@ -1182,7 +1184,7 @@ No aliases are kept.
 | `tag add`, `tag rm`                           | same; several tags, ids from stdin          | kept, changed |
 | `link add`, `link rm`                         | same; bare record id accepted               | kept, changed |
 | `perm add\|rm\|ls`                            | `access add\|rm\|ls <record>`               | merged        |
-| `perm rm` with no bits (withdraws all)        | `access rm --all`                           | changed       |
+| `perm rm --to` with no bits                   | `access rm --to` without `--can`            | renamed       |
 | `perm add --read --write`                     | `--can read,write`                          | renamed       |
 | `grant add\|rm <type> <actions…>`, `grant ls` | `access add\|rm\|ls --type … --can`         | merged        |
 | `attach add <id> --label --file`              | `file add <record> <path> [--label]`        | renamed       |
