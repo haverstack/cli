@@ -356,7 +356,7 @@ follow the command.
 | ------- | ------------------------------------------------------ |
 | `new`   | Create a thing that did not exist                      |
 | `ls`    | List                                                   |
-| `show`  | Read one thing. Never changes anything                 |
+| `show`  | Read things you name. Never changes anything           |
 | `edit`  | Change a thing that exists                             |
 | `add`   | Put something into a list or set that a thing holds    |
 | `rm`    | Take something out of where it was. It can be put back |
@@ -423,6 +423,7 @@ Each means this everywhere it appears.
 | `--data <file\|->`                                            | A record's content as JSON: a patch, or a charter's rules                                                         |
 | `--body <text>`                                               | The body field, inline                                                                                            |
 | `--body-file <file\|->`                                       | The body field, from a file or stdin                                                                              |
+| `--ids`                                                       | Print ids only, one a line                                                                                        |
 | `--limit <n\|all>`, `--cursor <c>`                            | [Paging](#paging)                                                                                                 |
 | `--fingerprint <f>`                                           | The exact plan being approved                                                                                     |
 | `--shares <k/n>`                                              | Split into `n` phrases, any `k` of which rebuild the key                                                          |
@@ -438,13 +439,14 @@ is `read`, `write`; type grants are `create`, `read-own`, `read-any`, `update-ow
 `delete`.
 
 Positional exceptions, each for the most frequent use of a command: `new <type> [body]`,
-`ls [type]` and `watch [type]` (same as `--type`), and `member add <group> <who>` and
-`charter propose <group> <action> [who]`, where the person is the thing acted on, as a tag is
-in `tag add`, not a target it is directed at.
+`ls [type]` and `watch [type]` (same as `--type`), and `member add|rm <group> <who>`,
+`charter propose <group> <action> [who]` and `identity approve <did>`, where the person or device
+is the thing acted on, as a tag is in `tag add`, not a target it is directed at.
 
-Two flags change what a command takes, because a separate verb would be a second word for the
-same job: `log --governance` reads the governors' log in place of one record's, so it takes no
-id, and `type define --commons` and `--sealed` take type names or an id in place of a file.
+Some flags change what a command takes, because a separate verb would be a second word for the
+same job: `log --governance`, `file ls --unused` and `draft purge --stale` take no id,
+`access add|rm --type` names a type in place of a record, and `type define --commons` and
+`--sealed` take type names or an id in place of a file.
 
 ### Naming things
 
@@ -520,11 +522,11 @@ Help      help
 
 `<id>…` takes several ids, or `-` for ids on stdin. `new` prints
 the new id and nothing else on stdout, whether it wrote the record or opened a draft of it.
-`show` with several ids prints each in turn and takes no `--version`. `show --version` with
-the current number shows the record as it is. `migrate` starts from
+`show` with several ids prints each in turn; adding `--version` to them is a usage error.
+`show --version` with the current number shows the record as it is. `migrate` starts from
 the current content, applies the content flags and validates the result against `--to`.
 
-`--unlisted` and `--listed` carry core's resharing gate, on `new` as on `edit`: the owner or
+`--unlisted`, on `new` or `edit`, and `--listed` carry core's resharing gate: the owner or
 the record's creator, signed in as themselves. Core refuses a device key, the creator's too.
 
 **Content flags** are `--set`, `--unset`, `--data`, `--body` and `--body-file`.
@@ -595,7 +597,7 @@ only, one a line, and [all of them](#paging)).
 **System records** (cards, groups, grants, installs, `_attachment` metadata and every other
 `_` type) are left out of an `ls` that names no type, filtered or not. `ls _entity`, or any
 system type named, lists them; `--include-system` lists them with the rest. `watch` follows
-the same rule.
+the same rule. With a type named, `--include-system` changes nothing.
 
 - Core has no negated filter, so the CLI names every other family in the stack's type list as
   the query's type filter. The store applies it, so `--limit` and `cursor` hold as usual.
@@ -614,19 +616,19 @@ parses, else as a string (`--where 'code="42"'` forces a string).
 `<record>` is one id, or `-` for ids on stdin. These writes leave `version` alone. Those
 that change a record (`tag`, `link`, `file add|rm`) also take `--if-version`.
 
-| Command                                  | Flags                          | Example                                        | Today   | Needs |
-| ---------------------------------------- | ------------------------------ | ---------------------------------------------- | ------- | ----- |
-| `tag add <record> <tag>…`                |                                | `hstack tag add 1k3… urgent`                   | changed |       |
-| `tag rm <record> <tag>…`                 |                                | `hstack tag rm 1k3… urgent`                    | changed |       |
-| `link add <record>`                      | `--label`, `--to`              | `hstack link add 1k3… --label about --to 1k4…` | changed |       |
-| `link rm <record>`                       | `--label`, `--to`              | `hstack link rm 1k3… --label about --to 1k4…`  | changed |       |
-| `file add <record> <path\|fileId>…`      | `--label` (default `embed`)    | `hstack file add 1k3… cover.jpg --label cover` | changed |       |
-| `file rm <record> <name\|fileId>…`       | `--label`                      | `hstack file rm 1k3… cover.jpg`                | changed |       |
-| `file ls <record>`                       |                                | `hstack file ls 1k3…`                          | new     |       |
-| `file ls --unused`                       | `--grace <duration>`, `--ids`  | `hstack file ls --unused`                      | new     |       |
-| `file new <path>…`                       | (uploads, attaches to nothing) | `hstack file new talk.pdf`                     | new     |       |
-| `file get <record> <name>` or `<fileId>` | `-o`                           | `hstack file get 1k3… cover.jpg -o c.jpg`      | new     |       |
-| `file purge <fileId>…`                   | takes `-` for ids on stdin     | `hstack file purge 4be1…`                      | new     | P     |
+| Command                                  | Flags                                                | Example                                        | Today   | Needs |
+| ---------------------------------------- | ---------------------------------------------------- | ---------------------------------------------- | ------- | ----- |
+| `tag add <record> <tag>…`                |                                                      | `hstack tag add 1k3… urgent`                   | changed |       |
+| `tag rm <record> <tag>…`                 |                                                      | `hstack tag rm 1k3… urgent`                    | changed |       |
+| `link add <record>`                      | `--label`, `--to`                                    | `hstack link add 1k3… --label about --to 1k4…` | changed |       |
+| `link rm <record>`                       | `--label`, `--to`                                    | `hstack link rm 1k3… --label about --to 1k4…`  | changed |       |
+| `file add <record> <path\|fileId>…`      | `--label` (default `embed`)                          | `hstack file add 1k3… cover.jpg --label cover` | changed |       |
+| `file rm <record> <name\|fileId>…`       | `--label`                                            | `hstack file rm 1k3… cover.jpg`                | changed |       |
+| `file ls <record>`                       | `--limit`, `--cursor`                                | `hstack file ls 1k3…`                          | new     |       |
+| `file ls --unused`                       | `--grace <duration>`, `--ids`, `--limit`, `--cursor` | `hstack file ls --unused`                      | new     |       |
+| `file new <path>…`                       | (uploads, attaches to nothing)                       | `hstack file new talk.pdf`                     | new     |       |
+| `file get <record> <name>` or `<fileId>` | `-o`                                                 | `hstack file get 1k3… cover.jpg -o c.jpg`      | new     |       |
+| `file purge <fileId>…`                   | takes `-` for ids on stdin                           | `hstack file purge 4be1…`                      | new     | P     |
 
 - `file add` reads 64 hex characters as a fileId; write `./<name>` to force a path.
 - `file get` without `-o` writes the recorded filename in the current directory; `-o -`
@@ -682,12 +684,14 @@ type**.
 - `access ls` with no record lists type grants. `--to <did>` lists grants that cover that
   DID, groups and `authenticated` included. Record access cannot be searched by person:
   core has no such filter.
-- `write` does not imply `read`; core refuses one without the other.
+- `write` does not imply `read`, and core refuses `write` without it.
 - `access rm` means the same on both: with `--can` it takes away those actions and leaves the
   rest, without it everything that names the target. For a type it does so in each grant on the
   family naming that target: it writes a grant of what remains, if anything does, then withdraws the
   old one. Core refuses a grant whose update or delete lacks its matching read, so such a call
   changes nothing. No match lists what there is.
+- `access rm <record> --all`, in place of `--to` and `--can`, takes away everyone's access to the
+  record.
 - `access rm --to` matches grants naming exactly that target. One that reaches a person through a
   group shows in `access ls --to <did>`, and is withdrawn from the group.
 - On a local file, access is recorded but **not enforced**: whoever holds the file has all
@@ -1030,7 +1034,8 @@ changes the exit status.
 ### Times
 
 A time is `2026-12-31`, a full ISO 8601 time, or a duration `30m`, `12h`, `7d`, `2w`. A
-duration counts back for `--since`/`--until` and forward for `--expires`. A date without an
+duration counts back for `--since`, `--until`, `--updated-since` and `--updated-until`, and forward
+for `--expires`. A date without an
 offset is local.
 
 ### Input
@@ -1182,7 +1187,7 @@ No aliases are kept.
 | `tag add`, `tag rm`                           | same; several tags, ids from stdin          | kept, changed |
 | `link add`, `link rm`                         | same; bare record id accepted               | kept, changed |
 | `perm add\|rm\|ls`                            | `access add\|rm\|ls <record>`               | merged        |
-| `perm rm` with no bits (withdraws all)        | `access rm --all`                           | changed       |
+| `perm rm --to` with no bits (withdraws all)   | `access rm --to` with no `--can`            | renamed       |
 | `perm add --read --write`                     | `--can read,write`                          | renamed       |
 | `grant add\|rm <type> <actions…>`, `grant ls` | `access add\|rm\|ls --type … --can`         | merged        |
 | `attach add <id> --label --file`              | `file add <record> <path> [--label]`        | renamed       |
