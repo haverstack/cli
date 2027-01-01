@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -95,6 +95,178 @@ describe('downloadEmbeds', () => {
     } finally {
       await rm(otherDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('downloadEmbeds with untrusted filenames', () => {
+  let work: string;
+
+  beforeEach(async () => {
+    work = join(dir, 'work');
+    await mkdir(work);
+    await writeFile(join(work, 'record.md'), 'the record');
+    await writeFile(join(work, '.hstack-lock.json'), 'the lock');
+  });
+
+  const fallback = (fileId: string) => `${fileId.slice(0, 12)}.bin`;
+
+  /** The downloaded files by name, with their contents. */
+  async function downloaded() {
+    const names = (await readdir(work)).filter(
+      (n) => n !== 'record.md' && n !== '.hstack-lock.json',
+    );
+    const entries = names.map(async (n) => [n, await readFile(join(work, n), 'utf8')]);
+    return Object.fromEntries(await Promise.all(entries)) as Record<string, string>;
+  }
+
+  it('writes only directly inside the working directory', async () => {
+    await embed('up', '../up.txt');
+    await embed('absolute', join(dir, 'absolute.txt'));
+    await embed('backslash', '..\\..\\backslash.txt');
+    await embed('nested', 'a/b/nested.txt');
+    await embed('drive', 'C:\\Users\\drive.txt');
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual({
+      'up.txt': 'up',
+      'absolute.txt': 'absolute',
+      'backslash.txt': 'backslash',
+      'nested.txt': 'nested',
+      'drive.txt': 'drive',
+    });
+    expect(await readdir(dir)).toEqual(['work']);
+  });
+
+  it('never replaces the record or the lock file, in any letter case', async () => {
+    const names = [
+      'record.md',
+      'RECORD.MD',
+      '.hstack-lock.json',
+      '.HStack-Lock.JSON',
+      '../Record.md',
+      'record.md. ',
+      'record.md::$DATA',
+      'rec\u0000ord.md',
+    ];
+    const expected: Record<string, string> = {};
+    for (const [i, name] of names.entries()) {
+      const fileId = await embed(`file ${i}`, name);
+      // A stream suffix stops being one, so the name is no longer reserved.
+      expected[name.includes(':') ? 'record.md__$DATA' : fallback(fileId)] = `file ${i}`;
+    }
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual(expected);
+    expect(await readFile(join(work, 'record.md'), 'utf8')).toBe('the record');
+    expect(await readFile(join(work, '.hstack-lock.json'), 'utf8')).toBe('the lock');
+  });
+
+  it('gives each empty, dot-only or control-character name its own file', async () => {
+    const names = ['', '   ', '.', '..', '...', 'trailing/', '\u0001\u001f\u007f'];
+    const expected: Record<string, string> = {};
+    for (const [i, name] of names.entries()) {
+      expected[fallback(await embed(`file ${i}`, name))] = `file ${i}`;
+    }
+    await embed('cleaned', 'no\ntes\u0000.txt');
+    expected['notes.txt'] = 'cleaned';
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual(expected);
+  });
+
+  it('keeps names differing only in case apart', async () => {
+    await embed('upper', 'Photo.png');
+    await embed('lower', 'photo.png');
+
+    await downloadEmbeds(stack, id, work);
+    const files = await downloaded();
+    expect(Object.values(files).sort()).toEqual(['lower', 'upper']);
+    expect(new Set(Object.keys(files).map((n) => n.toLowerCase())).size).toBe(2);
+  });
+
+  it('returns no name that Windows would read as another file', async () => {
+    await embed('plain', 'a.txt');
+    await embed('dotted', 'a.txt.');
+    await embed('spaced', 'a.txt ');
+    await embed('stream', 'a.txt:hidden');
+    await embed('cut', `${'n'.repeat(199)}.${'x'.repeat(300)}`);
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual({
+      'a.txt': 'plain',
+      'a (2).txt': 'dotted',
+      'a (3).txt': 'spaced',
+      'a.txt_hidden': 'stream',
+      ['n'.repeat(199)]: 'cut',
+    });
+  });
+
+  it('replaces characters and device names that Windows cannot store as files', async () => {
+    await embed('marks', 'a<b>c"d|e?f*.txt');
+    const expected: Record<string, string> = { 'a_b_c_d_e_f_.txt': 'marks' };
+    for (const [i, name] of ['NUL', 'con.txt', 'Com1 .log', 'LPT¹.a.b'].entries()) {
+      expected[fallback(await embed(`device ${i}`, name))] = `device ${i}`;
+    }
+    await embed('not a device', 'console.txt');
+    expected['console.txt'] = 'not a device';
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual(expected);
+  });
+
+  it('checks the name that shortening leaves, not only the stored one', async () => {
+    const padded = (start: string) => `${start}${' '.repeat(250)}x`;
+    const expected: Record<string, string> = {};
+    for (const [i, start] of ['', 'record.md', 'nul'].entries()) {
+      expected[fallback(await embed(`file ${i}`, padded(start)))] = `file ${i}`;
+    }
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual(expected);
+    expect(await readFile(join(work, 'record.md'), 'utf8')).toBe('the record');
+  });
+
+  it('never writes over or through a file already there', async () => {
+    const outside = join(dir, 'outside.txt');
+    await writeFile(outside, 'outside');
+    await symlink(outside, join(work, 'link.txt'));
+    await writeFile(join(work, 'notes.txt'), 'kept');
+    await embed('linked', 'link.txt');
+    await embed('noted', 'notes.txt');
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await readFile(outside, 'utf8')).toBe('outside');
+    expect(await readFile(join(work, 'notes.txt'), 'utf8')).toBe('kept');
+    expect(await readFile(join(work, 'link (2).txt'), 'utf8')).toBe('linked');
+    expect(await readFile(join(work, 'notes (2).txt'), 'utf8')).toBe('noted');
+  });
+
+  it('shortens a name too long for a file system, keeping the extension', async () => {
+    await embed('one', `${'é'.repeat(300)}.txt`);
+    await embed('two', `${'é'.repeat(300)}.txt`);
+    await embed('three', `a.${'x'.repeat(300)}`);
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    const names = Object.keys(await downloaded());
+    expect(names).toHaveLength(3);
+    expect(names.filter((n) => n.endsWith('.txt'))).toHaveLength(2);
+    for (const n of names) expect(Buffer.byteLength(n)).toBeLessThanOrEqual(255);
+  });
+
+  it('leaves the embeds as they were when renamed files are committed', async () => {
+    await embed('up', '../up.txt');
+    await embed('reserved', 'record.md');
+    await embed('upper', 'A.txt');
+    await embed('lower', 'a.txt');
+    await embed('long', `${'n'.repeat(300)}.txt`);
+    const before = await stack.get(id);
+
+    await downloadEmbeds(stack, id, work);
+    expect(await reconcileAttachments(stack, id, work)).toEqual([]);
+
+    const after = await stack.get(id);
+    expect(after?.version).toBe(before?.version);
+    expect(after?.associations).toEqual(before?.associations);
   });
 });
 

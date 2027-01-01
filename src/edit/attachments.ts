@@ -10,12 +10,18 @@
 
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import type { Association, Stack } from '@haverstack/core';
 import { inferContentTypeFromFilename, resolveReferencedAttachment } from '@haverstack/core/wire';
 import { RESERVED_WORKING_FILES } from './lock.js';
 
 const EMBED_LABEL = 'embed';
+
+// Windows opens a device, not a file, for these whatever the extension.
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(\.|$)/i;
+
+// File systems stop at 255 bytes; the rest is room for a " (n)" suffix.
+const MAX_NAME_BYTES = 200;
 
 function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
@@ -52,8 +58,7 @@ export async function downloadEmbeds(
   for (const assoc of embeds) {
     try {
       const bytes = await stack.getAttachment(assoc.fileId);
-      const name = uniqueName(await filenameFor(stack, assoc), used);
-      await writeFile(join(dir, name), bytes);
+      await writeNewFile(dir, await filenameFor(stack, assoc), bytes, used);
     } catch (err) {
       warnings.push(
         `could not download attachment ${assoc.fileId.slice(0, 12)}…: ${(err as Error).message}`,
@@ -61,6 +66,29 @@ export async function downloadEmbeds(
     }
   }
   return warnings;
+}
+
+/**
+ * Write under `name`, or the next numbered form of it that is free. Only the
+ * file system knows every alias of a file, so an existing one is never opened.
+ */
+async function writeNewFile(
+  dir: string,
+  name: string,
+  bytes: Uint8Array,
+  used: Set<string>,
+): Promise<void> {
+  for (;;) {
+    const path = join(dir, uniqueName(name, used));
+    if (dirname(resolve(path)) !== resolve(dir)) {
+      throw new Error(`"${name}" is not a file in the working directory`);
+    }
+    try {
+      return await writeFile(path, bytes, { flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
 }
 
 /**
@@ -135,8 +163,49 @@ async function filenameFor(
   const resolved = resolveReferencedAttachment(records, {
     attachmentRecordId: assoc.attachmentRecordId,
   });
-  const named = resolved?.content.filename;
-  return typeof named === 'string' && named.trim() ? named : `${assoc.fileId.slice(0, 12)}.bin`;
+  return safeName(resolved?.content.filename, assoc.fileId);
+}
+
+/** Comparison key for file systems that ignore case or Unicode normalization. */
+function foldName(name: string): string {
+  return name.normalize('NFC').toUpperCase().toLowerCase();
+}
+
+/** A stored filename comes from whoever uploaded it, so it is never used as a path. */
+function safeName(stored: unknown, fileId: string): string {
+  const fallback = `${fileId.slice(0, 12)}.bin`;
+  if (typeof stored !== 'string') return fallback;
+  // The UTF-8 round trip leaves the name as it will be on disk.
+  const last = Buffer.from(stored.split(/[/\\]/).pop()!)
+    .toString()
+    .replace(/\p{Cc}/gu, '')
+    // Windows refuses these, and reads "record.md::$DATA" as record.md.
+    .replace(/[<>:"|?*]/g, '_');
+  // Checked after shortening, which can leave a different name behind.
+  const name = trimEnding(shorten(trimEnding(last)));
+  if (!name.trim() || DEVICE_NAME.test(name)) return fallback;
+  if (RESERVED_WORKING_FILES.some((r) => foldName(r) === foldName(name))) return fallback;
+  return name;
+}
+
+/** Windows drops trailing dots and spaces, so "a.txt." and "a.txt" are one file there. */
+function trimEnding(name: string): string {
+  return name.replace(/[. ]+$/, '');
+}
+
+function shorten(name: string): string {
+  if (Buffer.byteLength(name) <= MAX_NAME_BYTES) return name;
+  let ext = extname(name);
+  // An "extension" that alone fills the limit isn't worth keeping.
+  if (Buffer.byteLength(ext) >= MAX_NAME_BYTES) ext = '';
+  let stem = '';
+  let room = MAX_NAME_BYTES - Buffer.byteLength(ext);
+  for (const char of name.slice(0, name.length - ext.length)) {
+    room -= Buffer.byteLength(char);
+    if (room < 0) break;
+    stem += char;
+  }
+  return stem + ext;
 }
 
 /**
@@ -172,17 +241,12 @@ export async function attachmentFilenames(
 }
 
 function uniqueName(name: string, used: Set<string>): string {
-  if (!used.has(name)) {
-    used.add(name);
-    return name;
-  }
   const ext = extname(name);
   const stem = name.slice(0, name.length - ext.length);
-  for (let n = 2; ; n++) {
-    const candidate = `${stem} (${n})${ext}`;
-    if (!used.has(candidate)) {
-      used.add(candidate);
-      return candidate;
-    }
+  let candidate = name;
+  for (let n = 2; used.has(foldName(candidate)); n++) {
+    candidate = `${stem} (${n})${ext}`;
   }
+  used.add(foldName(candidate));
+  return candidate;
 }
