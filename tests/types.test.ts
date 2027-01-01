@@ -6,7 +6,8 @@ import { Stack } from '@haverstack/core';
 import { MemoryAdapter } from '@haverstack/core/testing';
 import { collectTypes, formatTypes, typesDefine } from '../src/commands/types.js';
 
-const freshStack = () => Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
+const freshStack = async () =>
+  Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
 
 describe('collectTypes', () => {
   it('returns the pre-seeded system types, id-sorted', async () => {
@@ -21,7 +22,11 @@ describe('collectTypes', () => {
 
   it('includes a user-defined type', async () => {
     const stack = await freshStack();
-    await stack.defineType('com.example/note@1', 'Note', { text: { kind: 'text' } });
+    await stack.defineType({
+      id: 'com.example/note@1',
+      name: 'Note',
+      schema: { text: { kind: 'text' } },
+    });
 
     const ids = (await collectTypes(stack)).map((t) => t.id);
     expect(ids).toContain('com.example/note@1');
@@ -155,7 +160,7 @@ describe('typesDefine', () => {
       'drifted.json',
     );
     await expect(typesDefine(stack, file2)).rejects.toThrow(
-      /Bump the version.*defineType\(`com\.example\/task@2`/s,
+      /Bump the version.*defineType\(\{ id: `com\.example\/task@2`/s,
     );
   });
 

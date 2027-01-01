@@ -2,7 +2,7 @@
  * `--to` — the one way this CLI names the other end of an association.
  *
  * Core keeps three unions apart on purpose: a `RelationshipTarget` names
- * no role, a `PermissionGrantee` has no record scope, and `anyone` is a
+ * no role, a `Grantee` has no record kind, and `anyone` is a
  * kind of its own rather than a grantee. This grammar is deliberately
  * wider than any one of them, so a person naming Alice writes the same
  * thing wherever they are — and every entry point below hands back one
@@ -18,9 +18,9 @@
 
 import type {
   EntityId,
+  Grantee,
   GrantGrantee,
   GrantQuery,
-  PermissionGrantee,
   RecordId,
   RelationshipTarget,
 } from '@haverstack/core';
@@ -38,7 +38,7 @@ type Target =
   | { kind: 'external'; ns: string; id: string };
 
 /** What `perm` names: `anyone` carries no grantee, so it is its own arm. */
-export type PermissionTarget = { scope: 'anyone' } | PermissionGrantee;
+export type PermissionTarget = { kind: 'anyone' } | Grantee;
 
 const GRAMMAR =
   'anyone | authenticated | <did> | entity:<did> | group:<id>/<member|admin> | ' +
@@ -165,14 +165,14 @@ export function parsePermissionTarget(value: string): PermissionTarget {
   const target = parseTarget(value);
   switch (target.kind) {
     case 'anyone':
-      return { scope: 'anyone' };
+      return { kind: 'anyone' };
     case 'entity':
-      return { scope: 'entity', entityId: target.entityId };
+      return { kind: 'entity', entityId: target.entityId };
     case 'group':
       if (target.role === 'any') {
         throw new Error('`any` is a listing role — a permission names member or admin.');
       }
-      return { scope: 'group', groupId: target.groupId, role: target.role };
+      return { kind: 'group', groupId: target.groupId, role: target.role };
     default:
       refuse(target, 'perm', PERM_ACCEPTS, {
         // Deliberately not a substitution: `anyone` is the wider tier, and
@@ -221,14 +221,14 @@ export function parseLinkTarget(value: string): RelationshipTarget {
   switch (target.kind) {
     case 'record':
       return {
-        scope: 'record',
+        kind: 'record',
         recordId: target.recordId,
         ...(target.stackUrl && { stackUrl: target.stackUrl }),
       };
     case 'entity':
-      return { scope: 'entity', entityId: target.entityId };
+      return { kind: 'entity', entityId: target.entityId };
     case 'external':
-      return { scope: 'external', ns: target.ns, id: target.id };
+      return { kind: 'external', ns: target.ns, id: target.id };
     default:
       refuse(target, 'link', LINK_ACCEPTS, {
         // A Group *is* a Record, so the redirect is exact rather than advisory.
@@ -243,30 +243,13 @@ export function parseLinkTarget(value: string): RelationshipTarget {
 // --------------------------------------------- rendering a narrow target
 
 export function showPermissionTarget(target: PermissionTarget): string {
-  if (target.scope === 'anyone') return formatTarget({ kind: 'anyone' });
-  if (target.scope === 'entity') {
-    return formatTarget({ kind: 'entity', entityId: target.entityId });
-  }
-  return formatTarget({ kind: 'group', groupId: target.groupId, role: target.role });
+  return formatTarget(target);
 }
 
 export function showGrantTarget(target: GrantQuery): string {
-  if (target.kind === 'group') {
-    return formatTarget({ kind: 'group', groupId: target.groupId, role: target.role });
-  }
-  return formatTarget(target.kind === 'entity' ? target : { kind: 'authenticated' });
+  return formatTarget(target);
 }
 
 export function showLinkTarget(target: RelationshipTarget): string {
-  if (target.scope === 'record') {
-    return formatTarget({
-      kind: 'record',
-      recordId: target.recordId,
-      ...(target.stackUrl && { stackUrl: target.stackUrl }),
-    });
-  }
-  if (target.scope === 'entity') {
-    return formatTarget({ kind: 'entity', entityId: target.entityId });
-  }
-  return formatTarget({ kind: 'external', ns: target.ns, id: target.id });
+  return formatTarget(target);
 }

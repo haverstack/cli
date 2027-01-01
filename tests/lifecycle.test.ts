@@ -15,8 +15,16 @@ import { MemoryAdapter } from '@haverstack/core/testing';
 import { LocalAdapter } from '@haverstack/adapter-local';
 import { newRecord, editRecord, commitEdit } from '../src/commands/edit.js';
 import { readEditFile, writeEditFile } from '../src/edit/lock.js';
-import { linkAdd } from '../src/commands/associations.js';
-import { listRecords, removeRecord, restoreRecord, showRecord } from '../src/commands/records.js';
+import { linkAdd, linkRemove, tagAdd, tagRemove } from '../src/commands/associations.js';
+import { permAdd, permList, permRemove } from '../src/commands/access.js';
+import { attachAdd, attachRemove } from '../src/commands/attach.js';
+import {
+  listRecords,
+  recordVersions,
+  removeRecord,
+  restoreRecord,
+  showRecord,
+} from '../src/commands/records.js';
 import { withTempEnv, type TempEnv } from './helpers.js';
 
 const NOTE_ID = 'com.example/note@1';
@@ -32,7 +40,7 @@ const backends: Backend[] = [
   {
     name: 'MemoryAdapter',
     make: async () => ({
-      stack: await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' })),
+      stack: await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' })),
       cleanup: async () => {},
     }),
   },
@@ -40,8 +48,12 @@ const backends: Backend[] = [
     name: 'LocalAdapter',
     make: async () => {
       const dir = await mkdtemp(join(tmpdir(), 'hstack-lifecycle-db-'));
-      const stack = await Stack.create(
-        await LocalAdapter.initialize({ path: join(dir, 'stack.db'), entityId: 'did:key:zOwner' }),
+      const stack = await Stack.open(
+        await LocalAdapter.open({
+          path: join(dir, 'stack.db'),
+          create: 'exclusive',
+          ownerEntityId: 'did:key:zOwner',
+        }),
       );
       return { stack, cleanup: () => rm(dir, { recursive: true, force: true }) };
     },
@@ -56,11 +68,19 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
   beforeEach(async () => {
     env = await withTempEnv();
     ({ stack, cleanup: cleanupBackend } = await make());
-    await stack.defineType(NOTE_ID, 'Note', {
-      title: { kind: 'string' },
-      text: { kind: 'text', required: true },
+    await stack.defineType({
+      id: NOTE_ID,
+      name: 'Note',
+      schema: {
+        title: { kind: 'string' },
+        text: { kind: 'text', required: true },
+      },
     });
-    await stack.defineType(FOLDER_ID, 'Folder', { name: { kind: 'string', required: true } });
+    await stack.defineType({
+      id: FOLDER_ID,
+      name: 'Folder',
+      schema: { name: { kind: 'string', required: true } },
+    });
   });
 
   afterEach(async () => {
@@ -99,10 +119,11 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
       expect.objectContaining({ kind: 'relationship', label: 'files-in' }),
     );
 
-    // rm (soft) — excluded from a default listing, but still fetchable
+    // rm (soft) — excluded from a default listing, but still fetchable on request
     const rmMsg = await removeRecord(stack, started.recordId, false);
     expect(rmMsg).toMatch(/Deleted/);
-    expect((await stack.get(started.recordId))?.deletedAt).toBeDefined();
+    expect(await stack.get(started.recordId)).toBeNull();
+    expect((await stack.get(started.recordId, { includeDeleted: true }))?.deletedAt).toBeDefined();
     const afterDelete = await listRecords(stack, { typeId: NOTE_ID, json: true });
     expect(JSON.parse(afterDelete)).toHaveLength(0);
 
@@ -120,5 +141,52 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
 
     // show renders cleanly at every stage this test left the record in
     expect(await showRecord(stack, started.recordId, {})).toContain('Revised');
+  });
+
+  it('reads, removes and restores a soft-deleted record, and refuses to change it', async () => {
+    const { id } = await stack.create(NOTE_ID, { title: 'Gone', text: 'body' });
+    await stack.patchContent(id, { title: 'Gone v2' });
+    await removeRecord(stack, id, false);
+
+    expect(await showRecord(stack, id, {})).toContain('deletedAt:');
+    expect(await showRecord(stack, id, { history: true })).toContain('Versions');
+    expect(await recordVersions(stack, id, false)).toMatch(/current: v/);
+    expect(await removeRecord(stack, id, false)).toMatch(/already deleted/);
+
+    const refused = [
+      () => tagAdd(stack, id, 'x'),
+      () => tagRemove(stack, id, 'x'),
+      () => linkAdd(stack, id, 'x', 'did:key:zA'),
+      () => linkRemove(stack, id, 'x', 'did:key:zA'),
+      () => permAdd(stack, id, 'anyone', true, false),
+      () => permRemove(stack, id, 'anyone', false, false),
+      () => permList(stack, id, false),
+      () => attachAdd(stack, id, 'x', 'unread.txt'),
+      () => attachRemove(stack, id, 'x', 'f'.repeat(64)),
+      () => editRecord(stack, LABEL, id),
+    ];
+    for (const run of refused) {
+      await expect(run()).rejects.toThrow(`is deleted. Run \`hstack restore ${id}\``);
+    }
+
+    expect(await restoreRecord(stack, id)).toMatch(/Restored/);
+    expect((await stack.get(id))?.content.title).toBe('Gone v2');
+  });
+
+  it('keeps the working copy when the record was deleted mid-edit', async () => {
+    const { id } = await stack.create(NOTE_ID, { title: 'Going', text: 'body' });
+    const editing = await editRecord(stack, LABEL, id);
+    await removeRecord(stack, id, false);
+
+    await expect(commitEdit(stack, LABEL, id, {})).rejects.toThrow(`hstack restore ${id}`);
+    expect(await readEditFile(editing.dir)).toContain('Going');
+  });
+
+  it('purges a soft-deleted record with rm --hard', async () => {
+    const { id } = await stack.create(NOTE_ID, { text: 'body' });
+    await removeRecord(stack, id, false);
+
+    expect(await removeRecord(stack, id, true)).toMatch(/Purged/);
+    await expect(showRecord(stack, id, {})).rejects.toThrow(/No record/);
   });
 });

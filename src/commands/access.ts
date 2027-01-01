@@ -2,16 +2,21 @@
  * `hstack perm | grant` — who may read or write one record, and who may
  * create/read/update/delete a whole type family.
  *
- * Record permissions are associations: one element per bit per grantee,
- * added and withdrawn one at a time by `grantAccess()`/`revokeAccess()`.
- * Both verbs are no-bump, and neither restates the rest of the ACL, so two
- * people sharing one record cannot overwrite each other. Both commands
- * name their target with `--to` (src/target.ts).
+ * Record permissions are one element per bit per grantee. Each command makes
+ * one `editAccess()` call naming only the elements it changes, so read and
+ * write move together and nothing restates the rest of the ACL over someone
+ * else's change. Both commands name their target with `--to` (src/target.ts).
  * See docs/design.md § Associations.
  */
 
-import type { AuthorityAssociation, GrantAction, Stack, StackRecord } from '@haverstack/core';
-import type { GrantQuery } from '@haverstack/core';
+import type {
+  AssociationEdit,
+  AuthorityAssociation,
+  GrantAction,
+  GrantQuery,
+  Stack,
+} from '@haverstack/core';
+import { requireLiveRecord } from '../lookup.js';
 import {
   parseGrantQuery,
   parseGrantTarget,
@@ -30,22 +35,22 @@ function elementFor(
   target: PermissionTarget,
   label: 'read' | 'write',
 ): AuthorityAssociation | null {
-  if (target.scope === 'anyone') return label === 'read' ? { kind: 'anyone', label: 'read' } : null;
+  if (target.kind === 'anyone') return label === 'read' ? { kind: 'anyone', label: 'read' } : null;
   return { kind: 'permission', label, grantee: target };
 }
 
 function sameGrantee(a: PermissionTarget, b: PermissionTarget): boolean {
-  if (a.scope !== b.scope) return false;
-  if (a.scope === 'entity' && b.scope === 'entity') return a.entityId === b.entityId;
-  if (a.scope === 'group' && b.scope === 'group') {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'entity' && b.kind === 'entity') return a.entityId === b.entityId;
+  if (a.kind === 'group' && b.kind === 'group') {
     return a.groupId === b.groupId && a.role === b.role;
   }
-  return a.scope === 'anyone';
+  return a.kind === 'anyone';
 }
 
 /** An ACL element as the target it names, so both halves compare as one. */
 function granteeOf(p: AuthorityAssociation): PermissionTarget {
-  return p.kind === 'anyone' ? { scope: 'anyone' } : p.grantee;
+  return p.kind === 'anyone' ? { kind: 'anyone' } : p.grantee;
 }
 
 function bitsOf(permissions: AuthorityAssociation[] | undefined, target: PermissionTarget): Bits {
@@ -59,10 +64,14 @@ function describeBits(bits: Bits): string {
   return named.length > 0 ? named.join('+') : 'nothing';
 }
 
-async function requireRecord(stack: Stack, id: string): Promise<StackRecord> {
-  const record = await stack.get(id);
-  if (!record) throw new Error(`No record "${id}".`);
-  return record;
+/** One edit per named bit that the target can carry. */
+function editsFor(
+  op: AssociationEdit['op'],
+  target: PermissionTarget,
+  { read, write }: Bits,
+): AssociationEdit[] {
+  const labels = [...(read ? ['read' as const] : []), ...(write ? ['write' as const] : [])];
+  return labels.map((label) => ({ op, association: elementFor(target, label)! }));
 }
 
 export async function permAdd(
@@ -73,22 +82,18 @@ export async function permAdd(
   write: boolean,
 ): Promise<string> {
   const target = parsePermissionTarget(to);
-  if (target.scope === 'anyone' && write) {
+  if (target.kind === 'anyone' && write) {
     throw new Error('`anyone` carries read only. Name a DID or a group to grant write.');
   }
   // `anyone` has exactly one bit, so naming it is naming the whole element.
-  if (target.scope === 'anyone') read = true;
+  if (target.kind === 'anyone') read = true;
   if (!read && !write) throw new Error('Nothing to grant — pass --read and/or --write.');
 
-  const before = bitsOf((await requireRecord(stack, id)).permissions, target);
+  const before = bitsOf((await requireLiveRecord(stack, id)).permissions, target);
 
-  // Read first: core refuses a set in which a writer cannot read, so the
-  // two halves of `--read --write` only go in one order.
-  let record: StackRecord | undefined;
-  if (read) record = await stack.grantAccess(id, elementFor(target, 'read')!);
-  if (write) record = await stack.grantAccess(id, elementFor(target, 'write')!);
+  const record = await stack.editAccess(id, editsFor('add', target, { read, write }));
 
-  const after = bitsOf(record!.permissions, target);
+  const after = bitsOf(record.permissions, target);
   const who = showPermissionTarget(target);
   return before.read === after.read && before.write === after.write
     ? `${id}: ${who} could already ${describeBits(after)} — nothing to do.`
@@ -106,20 +111,17 @@ export async function permRemove(
   // Naming no bit withdraws the target's access entirely.
   if (!read && !write) {
     read = true;
-    write = target.scope !== 'anyone';
+    write = target.kind !== 'anyone';
   }
-  if (target.scope === 'anyone' && write) {
+  if (target.kind === 'anyone' && write) {
     throw new Error('`anyone` carries read only — there is no write bit to remove.');
   }
 
-  const before = bitsOf((await requireRecord(stack, id)).permissions, target);
+  const before = bitsOf((await requireLiveRecord(stack, id)).permissions, target);
 
-  // Write first, the inverse of grant's order, for the same invariant.
-  let record: StackRecord | undefined;
-  if (write) record = await stack.revokeAccess(id, elementFor(target, 'write')!);
-  if (read) record = await stack.revokeAccess(id, elementFor(target, 'read')!);
+  const record = await stack.editAccess(id, editsFor('remove', target, { read, write }));
 
-  const after = bitsOf(record!.permissions, target);
+  const after = bitsOf(record.permissions, target);
   const who = showPermissionTarget(target);
   if (before.read === after.read && before.write === after.write) {
     return `${id}: ${who} had no ${describeBits({ read, write })} to remove — nothing to do.`;
@@ -136,7 +138,7 @@ export async function permRemove(
  * unelided, so a row can be pasted straight back into a command.
  */
 export async function permList(stack: Stack, id: string, json: boolean): Promise<string> {
-  const record = await requireRecord(stack, id);
+  const record = await requireLiveRecord(stack, id);
   const permissions = record.permissions ?? [];
   if (json) return JSON.stringify(permissions, null, 2);
   if (permissions.length === 0) return `${id} is private — only the stack owner reaches it.`;
@@ -164,43 +166,45 @@ const describeGrantee = (grantee: GrantQuery | undefined): string =>
 
 export async function grantAdd(
   stack: Stack,
-  typeId: string,
+  baseId: string,
   to: string,
   actions: GrantAction[],
 ): Promise<string> {
-  const target = parseGrantTarget(to);
-  await stack.grant(target, [{ typeId, actions }]);
-  return `Granted ${describeGrantee(target)} [${actions.join(', ')}] on ${typeId}.`;
+  const grantee = parseGrantTarget(to);
+  await stack.grantType(baseId, { grantee, actions });
+  return `Granted ${describeGrantee(grantee)} [${actions.join(', ')}] on ${baseId}.`;
 }
 
 export async function grantRemove(
   stack: Stack,
-  typeId: string,
+  baseId: string,
   to: string,
   actions: GrantAction[],
 ): Promise<string> {
-  const target = parseGrantTarget(to);
-  const withdrawn = await stack.revoke(target, [{ typeId, actions }]);
-  const what = `${describeGrantee(target)} [${actions.join(', ')}] on ${typeId}`;
+  const grantee = parseGrantTarget(to);
+  const withdrawn = await stack.revokeType(baseId, { grantee, actions });
+  const what = `${describeGrantee(grantee)} [${actions.join(', ')}] on ${baseId}`;
   return withdrawn.length === 0
     ? `No grant matched ${what} — nothing to revoke.`
     : `Revoked ${withdrawn.length} grant(s): ${what}.`;
 }
 
-export async function grantList(stack: Stack, typeId?: string, to?: string): Promise<string> {
+export async function grantList(stack: Stack, baseId?: string, to?: string): Promise<string> {
+  // This filter is the CLI's own, and a versioned id would match nothing without saying why.
+  if (baseId?.includes('@')) {
+    throw new Error(`--type takes a base id (no @version), not "${baseId}".`);
+  }
   const query = to === undefined ? undefined : parseGrantQuery(to);
-  const all = await stack.listGrants(query);
-  const rows = (
-    typeId ? all.filter((r) => (r.content as { typeId: string }).typeId === typeId) : all
-  ).map((r) => r.content as { typeId: string; actions: GrantAction[]; grantee?: GrantQuery });
+  const all = await stack.listTypeGrants(query);
+  const rows = all.map((r) => r.content).filter((g) => !baseId || g.baseId === baseId);
 
   if (rows.length === 0) return 'No grants.';
 
-  const typeW = Math.max(4, ...rows.map((g) => g.typeId.length));
+  const typeW = Math.max(4, ...rows.map((g) => g.baseId.length));
   const targetW = Math.max('TARGET'.length, ...rows.map((g) => describeGrantee(g.grantee).length));
   const lines = rows.map(
     (g) =>
-      `${g.typeId.padEnd(typeW)}  ${describeGrantee(g.grantee).padEnd(targetW)}  ${g.actions.join(', ')}`,
+      `${g.baseId.padEnd(typeW)}  ${describeGrantee(g.grantee).padEnd(targetW)}  ${g.actions.join(', ')}`,
   );
   return [`${'TYPE'.padEnd(typeW)}  ${'TARGET'.padEnd(targetW)}  ACTIONS`, ...lines].join('\n');
 }

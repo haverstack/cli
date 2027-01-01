@@ -96,13 +96,18 @@ export async function reconcileAttachments(
     if (current.has(fileId)) continue; // unchanged — content-addressed skip
     try {
       const mimeType = inferContentTypeFromFilename(name) ?? 'application/octet-stream';
-      const uploaded = await stack.putAttachment(bytes, mimeType, name);
-      await stack.associate(recordId, {
-        kind: 'attachment',
-        label: EMBED_LABEL,
-        fileId,
-        attachmentRecordId: uploaded.id,
-      });
+      const uploaded = await stack.putAttachment(bytes, { mimeType, filename: name });
+      await stack.editAssociations(recordId, [
+        {
+          op: 'add',
+          association: {
+            kind: 'attachment',
+            label: EMBED_LABEL,
+            fileId,
+            attachmentRecordId: uploaded.id,
+          },
+        },
+      ]);
     } catch (err) {
       warnings.push(`could not attach "${name}": ${(err as Error).message}`);
     }
@@ -111,7 +116,9 @@ export async function reconcileAttachments(
   for (const fileId of current.keys()) {
     if (desired.has(fileId)) continue;
     try {
-      await stack.dissociate(recordId, { kind: 'attachment', label: EMBED_LABEL, fileId });
+      await stack.editAssociations(recordId, [
+        { op: 'remove', association: { kind: 'attachment', label: EMBED_LABEL, fileId } },
+      ]);
     } catch (err) {
       warnings.push(`could not detach ${fileId.slice(0, 12)}…: ${(err as Error).message}`);
     }

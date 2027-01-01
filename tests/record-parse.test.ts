@@ -112,9 +112,9 @@ describe('parseRecord', () => {
 });
 
 describe('commons types round-trip through parseRecord', () => {
-  const commonsTypes = Object.values(commons).filter(
-    (v): v is { id: string; name: string; schema: TypeSchema } =>
-      !!v && typeof v === 'object' && 'schema' in v && 'id' in v,
+  type CommonsType = { id: string; name: string; schema: TypeSchema };
+  const commonsTypes = (Object.values(commons) as unknown[]).filter(
+    (v): v is CommonsType => !!v && typeof v === 'object' && 'schema' in v && 'id' in v,
   );
 
   it('covers a representative set', () => {
@@ -138,6 +138,8 @@ describe('commons types round-trip through parseRecord', () => {
 
 function sampleValue(def: TypeSchema[string]): unknown {
   switch (def.kind) {
+    case 'enum':
+      return def.values[0];
     case 'string':
     case 'text':
       return 'sample';

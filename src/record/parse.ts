@@ -9,6 +9,7 @@ import { parse as parseYaml } from 'yaml';
 import type { StackType } from '@haverstack/core';
 import { bodyFieldOf, RESERVED_FRONT_MATTER_KEYS } from './format.js';
 import { validateAgainstSchema, type FieldIssue } from './validate.js';
+import { deepEqual } from '../util.js';
 
 export type ParsedRecord = {
   /** Present only when the file carried an `id` (blank on `new`). */
@@ -152,19 +153,4 @@ export function parseRecord(
 
 function stripTrailingNewline(text: string): string {
   return text.endsWith('\n') ? text.slice(0, -1) : text;
-}
-
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== typeof b || a === null || b === null) return false;
-  if (typeof a !== 'object') return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((v, i) => deepEqual(v, b[i]));
-  }
-  const ao = a as Record<string, unknown>;
-  const bo = b as Record<string, unknown>;
-  const keys = Object.keys(ao);
-  if (keys.length !== Object.keys(bo).length) return false;
-  return keys.every((k) => deepEqual(ao[k], bo[k]));
 }

@@ -9,12 +9,20 @@ let inboxId: string;
 let noteId: string;
 
 beforeEach(async () => {
-  stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/note@1', 'Note', {
-    title: { kind: 'string' },
-    text: { kind: 'text', required: true },
+  stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/note@1',
+    name: 'Note',
+    schema: {
+      title: { kind: 'string' },
+      text: { kind: 'text', required: true },
+    },
   });
-  await stack.defineType('com.example/task@1', 'Task', { title: { kind: 'string' } });
+  await stack.defineType({
+    id: 'com.example/task@1',
+    name: 'Task',
+    schema: { title: { kind: 'string' } },
+  });
 
   const inbox = await stack.create('com.example/note@1', { title: 'Inbox', text: 'root' });
   inboxId = inbox.id;
@@ -24,7 +32,9 @@ beforeEach(async () => {
     { parentId: inbox.id },
   );
   noteId = child.id;
-  await stack.associate(child.id, { kind: 'tag', label: 'starred' });
+  await stack.editAssociations(child.id, [
+    { op: 'add', association: { kind: 'tag', label: 'starred' } },
+  ]);
   await stack.create('com.example/task@1', { title: 'A task' });
 });
 
@@ -84,7 +94,7 @@ describe('showRecord', () => {
 
 describe('recordVersions', () => {
   it('reports "no prior versions" for an untouched record', async () => {
-    // inbox was only created; the child note already has a tag-associate snapshot.
+    // inbox was only created.
     expect(await recordVersions(stack, inboxId, false)).toMatch(/no prior versions/);
   });
 
@@ -93,6 +103,16 @@ describe('recordVersions', () => {
     const text = await recordVersions(stack, inboxId, false);
     expect(text).toMatch(/^VER\s+UPDATED/m);
     expect(text).toMatch(/current: v2/);
+  });
+
+  it('names the principal that acted for a subject', async () => {
+    await stack.patchContent(
+      inboxId,
+      { title: 'again' },
+      { actor: { subjectId: 'did:key:zAlice', principalId: 'did:key:zApp' } },
+    );
+    await stack.patchContent(inboxId, { title: 'and again' });
+    expect(await recordVersions(stack, inboxId, false)).toMatch(/did:key:zAlice via did:key:zApp/);
   });
 
   it('errors on a missing id', async () => {

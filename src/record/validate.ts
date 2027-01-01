@@ -74,6 +74,11 @@ function checkField(
   const expected = jsTypeFor(def.kind);
   if (typeof value !== expected) {
     out.push({ path, message: `expected ${expected}, got ${typeName(value)}` });
+  } else if (typeof value === 'number' && !Number.isFinite(value)) {
+    out.push({ path, message: `expected a finite number, got ${value}` });
+  } else if (def.kind === 'enum' && !def.values.includes(value as string)) {
+    const allowed = def.values.map((v) => JSON.stringify(v)).join(', ');
+    out.push({ path, message: `expected one of ${allowed}, got ${JSON.stringify(value)}` });
   }
 }
 

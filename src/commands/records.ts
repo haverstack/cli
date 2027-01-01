@@ -12,6 +12,7 @@ import { queryAll } from '../paginate.js';
 import { renderRecord, summarize } from '../record/format.js';
 import { attachmentFilenames } from '../edit/attachments.js';
 import { shortDid } from '../config.js';
+import { findRecord } from '../lookup.js';
 import { iso } from '../util.js';
 
 export type ListOptions = {
@@ -60,8 +61,7 @@ export async function listRecords(stack: Stack, opts: ListOptions): Promise<stri
 export type ShowOptions = { json?: boolean; history?: boolean };
 
 export async function showRecord(stack: Stack, id: string, opts: ShowOptions): Promise<string> {
-  const record = await stack.get(id);
-  if (!record) throw new Error(`No record "${id}".`);
+  const record = await findRecord(stack, id);
   const type = await stack.getType(record.typeId);
 
   if (opts.json) {
@@ -78,21 +78,19 @@ export async function showRecord(stack: Stack, id: string, opts: ShowOptions): P
 }
 
 export async function recordVersions(stack: Stack, id: string, json: boolean): Promise<string> {
-  const record = await stack.get(id);
+  const record = await findRecord(stack, id);
   const versions = await stack.getVersions(id);
-  if (!record && versions.length === 0) throw new Error(`No record "${id}".`);
   if (json) return JSON.stringify(versions, null, 2);
   return formatVersions(record, versions);
 }
 
 export async function removeRecord(stack: Stack, id: string, hard: boolean): Promise<string> {
-  const record = await stack.get(id);
-  if (!record) throw new Error(`No record "${id}".`);
+  const record = await findRecord(stack, id);
   if (hard) {
     // A purge destroys the only rows naming the files the record
     // referenced, so core reports them rather than deleting bytes on its
     // own — GC can no longer see they were ever referenced.
-    const { referencedFileIds } = await stack.delete(id, { hard: true });
+    const { referencedFileIds } = await stack.delete(id, { purge: true });
     const purged = `Purged ${id}. This cannot be undone.`;
     return referencedFileIds.length === 0
       ? purged
@@ -109,22 +107,20 @@ export async function removeRecord(stack: Stack, id: string, hard: boolean): Pro
 }
 
 export async function restoreRecord(stack: Stack, id: string): Promise<string> {
-  const record = await stack.get(id);
-  if (!record) throw new Error(`No record "${id}".`);
+  const record = await findRecord(stack, id);
   if (!record.deletedAt) return `${id} is not deleted.`;
   const restored = await stack.undelete(id);
   return `Restored ${id}, v${restored.version}.`;
 }
 
-function formatVersions(record: StackRecord | null, versions: RecordVersion[]): string {
-  const current = record ? `current: v${record.version}` : '';
-  if (versions.length === 0) {
-    return record ? `Record is at v${record.version} with no prior versions.` : 'No versions.';
-  }
+function formatVersions(record: StackRecord, versions: RecordVersion[]): string {
+  if (versions.length === 0) return `Record is at v${record.version} with no prior versions.`;
 
   const actor = (v: RecordVersion) => {
-    const who = v.updatedBy ?? v.entityId;
-    return who ? shortDid(who) : '—';
+    const who = v.updatedBy ?? v.createdBy;
+    if (!who) return '—';
+    const subject = shortDid(who.subjectId);
+    return who.principalId ? `${subject} via ${shortDid(who.principalId)}` : subject;
   };
   const actorWidth = Math.max(2, ...versions.map((v) => actor(v).length));
 
@@ -136,6 +132,6 @@ function formatVersions(record: StackRecord | null, versions: RecordVersion[]): 
         `${actor(v).padEnd(actorWidth)}  ${v.typeId}`,
     ),
   ];
-  if (current) lines.push(current);
+  lines.push(`current: v${record.version}`);
   return lines.join('\n');
 }
