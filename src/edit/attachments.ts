@@ -17,6 +17,9 @@ import { RESERVED_WORKING_FILES } from './lock.js';
 
 const EMBED_LABEL = 'embed';
 
+// Windows opens a device, not a file, for these whatever the extension.
+const DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(\.|$)/i;
+
 // File systems stop at 255 bytes; the rest is room for a " (n)" suffix.
 const MAX_NAME_BYTES = 200;
 
@@ -55,12 +58,7 @@ export async function downloadEmbeds(
   for (const assoc of embeds) {
     try {
       const bytes = await stack.getAttachment(assoc.fileId);
-      const name = uniqueName(await filenameFor(stack, assoc), used);
-      const path = join(dir, name);
-      if (dirname(resolve(path)) !== resolve(dir)) {
-        throw new Error(`"${name}" is not a file in the working directory`);
-      }
-      await writeFile(path, bytes);
+      await writeNewFile(dir, await filenameFor(stack, assoc), bytes, used);
     } catch (err) {
       warnings.push(
         `could not download attachment ${assoc.fileId.slice(0, 12)}…: ${(err as Error).message}`,
@@ -68,6 +66,29 @@ export async function downloadEmbeds(
     }
   }
   return warnings;
+}
+
+/**
+ * Write under `name`, or the next numbered form of it that is free. Only the
+ * file system knows every alias of a file, so an existing one is never opened.
+ */
+async function writeNewFile(
+  dir: string,
+  name: string,
+  bytes: Uint8Array,
+  used: Set<string>,
+): Promise<void> {
+  for (;;) {
+    const path = join(dir, uniqueName(name, used));
+    if (dirname(resolve(path)) !== resolve(dir)) {
+      throw new Error(`"${name}" is not a file in the working directory`);
+    }
+    try {
+      return await writeFile(path, bytes, { flag: 'wx' });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
 }
 
 /**
@@ -158,12 +179,13 @@ function safeName(stored: unknown, fileId: string): string {
   const last = Buffer.from(stored.split(/[/\\]/).pop()!)
     .toString()
     .replace(/\p{Cc}/gu, '')
-    // On NTFS a colon names a stream: "record.md::$DATA" is record.md.
-    .replaceAll(':', '_');
-  const name = trimEnding(last);
-  if (!name.trim()) return fallback;
+    // Windows refuses these, and reads "record.md::$DATA" as record.md.
+    .replace(/[<>:"|?*]/g, '_');
+  // Checked after shortening, which can leave a different name behind.
+  const name = trimEnding(shorten(trimEnding(last)));
+  if (!name.trim() || DEVICE_NAME.test(name)) return fallback;
   if (RESERVED_WORKING_FILES.some((r) => foldName(r) === foldName(name))) return fallback;
-  return trimEnding(shorten(name));
+  return name;
 }
 
 /** Windows drops trailing dots and spaces, so "a.txt." and "a.txt" are one file there. */

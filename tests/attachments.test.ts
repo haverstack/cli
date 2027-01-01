@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -199,6 +199,46 @@ describe('downloadEmbeds with untrusted filenames', () => {
       'a.txt_hidden': 'stream',
       ['n'.repeat(199)]: 'cut',
     });
+  });
+
+  it('replaces characters and device names that Windows cannot store as files', async () => {
+    await embed('marks', 'a<b>c"d|e?f*.txt');
+    const expected: Record<string, string> = { 'a_b_c_d_e_f_.txt': 'marks' };
+    for (const [i, name] of ['NUL', 'con.txt', 'Com1 .log', 'LPT¹.a.b'].entries()) {
+      expected[fallback(await embed(`device ${i}`, name))] = `device ${i}`;
+    }
+    await embed('not a device', 'console.txt');
+    expected['console.txt'] = 'not a device';
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual(expected);
+  });
+
+  it('checks the name that shortening leaves, not only the stored one', async () => {
+    const padded = (start: string) => `${start}${' '.repeat(250)}x`;
+    const expected: Record<string, string> = {};
+    for (const [i, start] of ['', 'record.md', 'nul'].entries()) {
+      expected[fallback(await embed(`file ${i}`, padded(start)))] = `file ${i}`;
+    }
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual(expected);
+    expect(await readFile(join(work, 'record.md'), 'utf8')).toBe('the record');
+  });
+
+  it('never writes over or through a file already there', async () => {
+    const outside = join(dir, 'outside.txt');
+    await writeFile(outside, 'outside');
+    await symlink(outside, join(work, 'link.txt'));
+    await writeFile(join(work, 'notes.txt'), 'kept');
+    await embed('linked', 'link.txt');
+    await embed('noted', 'notes.txt');
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await readFile(outside, 'utf8')).toBe('outside');
+    expect(await readFile(join(work, 'notes.txt'), 'utf8')).toBe('kept');
+    expect(await readFile(join(work, 'link (2).txt'), 'utf8')).toBe('linked');
+    expect(await readFile(join(work, 'notes (2).txt'), 'utf8')).toBe('noted');
   });
 
   it('shortens a name too long for a file system, keeping the extension', async () => {
