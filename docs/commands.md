@@ -846,7 +846,7 @@ on a machine you trust. The CLI holds the key in memory while it signs, and neve
 | `key purge <name>`              |                                                              | `hstack key purge laptop`                                                     | new   | P     |
 | `delegation new`                | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`  | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
 | `delegation show <file>`        | ids, families, actions, expiry                               | `hstack delegation show bot.ucan`                                             | new   |       |
-| `delegation revoke <id\|file>`  | owner only; lift with `rm` on the `_revocation` record       | `hstack delegation revoke zdpuA7…`                                            | new   |       |
+| `delegation revoke <id\|file>`  | owner; [not a device key](#keys-identities-delegations)      | `hstack delegation revoke zdpuA7…`                                            | new   |       |
 
 **What a device key cannot do.** It reads and writes records as you. Core keeps the rest
 for the identity itself: sharing, making a record unlisted or listed (`new --unlisted`
@@ -886,6 +886,7 @@ There are three ways to do those, and local files need none of them:
   which core requires.
 - `delegation new` signs with the profile's key, within its own reach, and requires
   `--type` and `--can`. `-o` writes the whole chain. A delegation is not secret.
+- Lift a revocation with `rm` on its `_revocation` record.
 - Only the owner of the stack can revoke. If you lose a device that you used on someone
   else's stack, ask them to run `delegation revoke` with its id, so keep that id.
 - `delegation revoke <file>` revokes the last link, the one issued to that file's holder.
@@ -1169,7 +1170,7 @@ No aliases are kept.
 | `ls <typeId>` meaning one version, `--base`   | a type without `@n` is the family           | merged        |
 | `ls --parent`, `--root`                       | `--in <id\|root>`                           | merged        |
 | `ls --tag`, `--limit`                         | same                                        | kept          |
-| `show`                                        | `show`                                      | kept, changed |
+| `show`                                        | `show`; deleted needs `--include-deleted`   | kept, changed |
 | `show --history`, `versions`                  | `log`                                       | merged        |
 | `new`, `edit`                                 | same; content flags write without a draft   | kept, changed |
 | `new --parent`                                | `--in`                                      | renamed       |
