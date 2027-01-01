@@ -14,8 +14,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { newStoreSeed, type StoreSeed } from '@haverstack/core/adapter';
 import { startTestServer, type TestServer } from '@haverstack/server/testing';
 import { openStack, type OpenedStack } from '../src/openStack.js';
-import { saveConfig } from '../src/config.js';
+import { loadConfig, saveConfig } from '../src/config.js';
 import { generateAndStoreKey } from '../src/keys.js';
+import { stackAdd } from '../src/commands/stack.js';
 import { newRecord, editRecord, commitEdit, discardEdit } from '../src/commands/edit.js';
 import {
   recordVersions,
@@ -77,6 +78,25 @@ describe('server-path integration', () => {
       expect(opened.mode).toBe('grantee');
       expect(opened.did).toBeDefined();
       expect(opened.did).not.toBe(server.ctx.stack.ownerEntityId);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  it('signs in with the key that `stack add` stored', async () => {
+    await stackAdd('fresh', { url: server.url });
+    const { did } = (await loadConfig()).profiles.fresh;
+
+    const opened = await openStack({ target: 'fresh' });
+    try {
+      expect(opened.did).toBe(did);
+      // Only a signed-in requester passes an `authenticated` grant.
+      await server.ctx.stack.grantType(BASE_ID, {
+        grantee: { kind: 'authenticated' },
+        actions: ['create'],
+      });
+      const record = await opened.stack.create(TYPE_ID, { text: 'signed in' });
+      expect((await server.ctx.stack.get(record.id))?.createdBy?.subjectId).toBe(did);
     } finally {
       await opened.close();
     }

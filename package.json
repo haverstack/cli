@@ -51,6 +51,7 @@
     "@haverstack/adapter-api": "^0.49.1",
     "@haverstack/adapter-local": "^0.49.1",
     "@haverstack/core": "^0.50.1",
+    "@haverstack/keys": "^0.1.1",
     "commander": "^15.0.0",
     "smol-toml": "^1.8.0",
     "yaml": "^2.9.0"

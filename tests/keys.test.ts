@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { verifyDidSignature } from '@haverstack/core/did';
@@ -25,6 +25,13 @@ describe('generateAndStoreKey', () => {
 });
 
 describe('loadSigner', () => {
+  it('names a key file that holds no valid key', async () => {
+    await mkdir(keysDir(), { recursive: true });
+    await writeFile(join(keysDir(), 'bad.jwk.json'), 'not a key');
+
+    await expect(loadSigner('bad.jwk.json')).rejects.toThrow(join(keysDir(), 'bad.jwk.json'));
+  });
+
   it('reconstructs a signer whose output verifies against the DID', async () => {
     const { did, keyRef } = await generateAndStoreKey('work');
     const sign = await loadSigner(keyRef);

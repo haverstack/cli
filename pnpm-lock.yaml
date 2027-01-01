@@ -17,6 +17,9 @@ importers:
       '@haverstack/core':
         specifier: ^0.50.1
         version: 0.50.1
+      '@haverstack/keys':
+        specifier: ^0.1.1
+        version: 0.1.1
       commander:
         specifier: ^15.0.0
         version: 15.0.0
@@ -203,6 +206,9 @@ packages:
 
   '@haverstack/core@0.50.1':
     resolution: {integrity: sha512-lY5Jlcb0G09QevK4nI0xKNiC1IR/yOLkCLBD9gao6CwsmxjTBnlJioXJFB99h/5S3g6jJQxm5gu1rC1NlL5Q5Q==}
+
+  '@haverstack/keys@0.1.1':
+    resolution: {integrity: sha512-112yhDWawdpZVTIGLiDNI4i2PX8RInafyQO/cYPbf1GjONgUycb0TIHfegEFBztIXYvQJ/N37lXkATUy/ChKUQ==}
 
   '@haverstack/record-adapter-sqlite@0.42.1':
     resolution: {integrity: sha512-wCYfz7JIKB7fS3ByvBYhmsIgzZTSpqeJrzUsEJ+aUFqFucEaxDzzetSZhQ2O62VEhf8Y/HX9taymlNGoRg+6qg==}
@@ -984,6 +990,10 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
+  shamir-mnemonic-ts@1.3.1:
+    resolution: {integrity: sha512-ROS10HOXY1JR/K2e4yZAjNh/TOLaElx0N+Fxh0DL8JLGWSeTkSa/TeTQMCisnLVigJdXQ23P540R8gSYdhelZw==}
+    engines: {node: '>=18.0.0'}
+
   shebang-command@2.0.0:
     resolution: {integrity: sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==}
     engines: {node: '>=8'}
@@ -1377,6 +1387,12 @@ snapshots:
       '@haverstack/core': 0.50.1
 
   '@haverstack/core@0.50.1': {}
+
+  '@haverstack/keys@0.1.1':
+    dependencies:
+      '@haverstack/core': 0.50.1
+      '@haverstack/ucan': 0.3.1
+      shamir-mnemonic-ts: 1.3.1
 
   '@haverstack/record-adapter-sqlite@0.42.1':
     dependencies:
@@ -2109,6 +2125,8 @@ snapshots:
   secure-json-parse@4.1.0: {}
 
   semver@7.8.5: {}
+
+  shamir-mnemonic-ts@1.3.1: {}
 
   shebang-command@2.0.0:
     dependencies:

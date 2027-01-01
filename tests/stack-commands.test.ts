@@ -1,8 +1,9 @@
-import { stat } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { stackAdd, stackList, stackRemove, stackUse } from '../src/commands/stack.js';
 import { loadConfig } from '../src/config.js';
+import { generateAndStoreKey } from '../src/keys.js';
 import { keysDir } from '../src/paths.js';
 import { withTempEnv, type TempEnv } from './helpers.js';
 
@@ -32,6 +33,27 @@ describe('stackAdd', () => {
     expect(work.did).toMatch(/^did:key:z/);
     expect(work.key).toBe('work.jwk.json');
     await stat(join(keysDir(), 'work.jwk.json'));
+  });
+
+  it.each([
+    ['a valid key', undefined],
+    ['not a valid key', 'not a key\n'],
+  ])('refuses and leaves untouched a key file that is %s', async (_, contents) => {
+    const file = join(keysDir(), 'work.jwk.json');
+    if (contents === undefined) {
+      await generateAndStoreKey('work');
+    } else {
+      await mkdir(keysDir(), { recursive: true });
+      await writeFile(file, contents);
+    }
+    const before = await readFile(file);
+
+    await expect(stackAdd('work', { url: 'https://x' })).rejects.toThrow(
+      `A key file already exists at ${file}`,
+    );
+
+    expect(await readFile(file)).toEqual(before);
+    expect((await loadConfig()).profiles).toEqual({});
   });
 
   it('carries --expected-owner into the profile', async () => {
@@ -81,6 +103,18 @@ describe('stackUse', () => {
 });
 
 describe('stackRemove', () => {
+  it('leaves the name unusable for a new key while the old key file is there', async () => {
+    await stackAdd('work', { url: 'https://x' });
+    const file = join(keysDir(), 'work.jwk.json');
+    const before = await readFile(file);
+    await stackRemove('work');
+
+    await expect(stackAdd('work', { url: 'https://x' })).rejects.toThrow(file);
+
+    expect(await readFile(file)).toEqual(before);
+    expect((await loadConfig()).profiles.work).toBeUndefined();
+  });
+
   it('drops the profile, keeps the key, and clears a stale default', async () => {
     await stackAdd('work', { url: 'https://x' });
     const msg = await stackRemove('work');

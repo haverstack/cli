@@ -135,19 +135,22 @@ by hand. `expectedOwner`, when set, is passed to `open()` as
 `ownerEntityId`, which refuses a server whose discovery reports a different owner.
 
 Key custody is the CLI's job — core is explicit that it is an app concern
-(`identity.md`: "not this library's job"). The `key` field in a profile is the
-indirection point: a **`0600` JWK file** under `$XDG_DATA_HOME/haverstack/keys/`, named
-`<profile>.jwk.json`. An **OS-keychain** backend (`key = "keychain"`, via a lazily-loaded
-optional dependency) is the planned alternative — adding it changes no config shape and
-no code outside `keys.ts`, so it is deferred rather than designed around.
+(`identity.md`: "not this library's job"). The CLI uses `@haverstack/keys`: a
+`FileKeyStore` keeps each private key as an unencrypted JWK in a **`0600` file** under
+`$XDG_DATA_HOME/haverstack/keys/`, named `<profile>.jwk.json`, and `credentialFromStore()`
+reads it back as the `{ did, sign }` that `APIAdapter` takes. The `key` field in a profile
+is the file's name, and the indirection point for an **OS-keychain** backend (`key =
+"keychain"`, a `KeyStore` of its own via a lazily-loaded optional dependency). That changes
+no config shape and no code outside `keys.ts`, so it is deferred rather than designed
+around.
 
 The key is persisted on first run whether or not a server is reachable yet, because the
 asymmetry the spec warns about applies directly: losing it breaks nothing locally but
-permanently ends the ability to authenticate to any server as that identity. A private
-key round-trips through `exportDidPrivateKeyJwk` / `importDidPrivateKeyJwk`, and the
-`DidCredential` handed to `APIAdapter` is `{ did, sign }` where `sign` closes over the
-imported key via `signWithDid`. `hstack stack rm` never deletes the key file — it prints
-where it is and leaves removing it to the user.
+permanently ends the ability to authenticate to any server as that identity. So a key file
+is never overwritten. `stack add --url` refuses a name whose key file already exists, even
+one that holds no valid key: it names the file, says to choose another profile name or
+move the file away, and saves no profile. `hstack stack rm` never deletes the key file —
+it prints where it is and leaves removing it to the user.
 
 Local files need no identity: an unscoped `Stack` names no requester. `hstack stack add
 <name> --path <p>` just records the (absolute) path.
