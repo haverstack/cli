@@ -79,8 +79,10 @@ export function renderRecord(
   }
   if (opts.all && type) {
     const missing = unsetFieldLines(record, type, body);
+    // A replacer function, because schema text such as an enum value `$$` is
+    // a substitution pattern in a replacement string.
     if (missing.length > 0)
-      yaml = yaml.replace('\n_readonly:', `\n${missing.join('\n')}\n_readonly:`);
+      yaml = yaml.replace('\n_readonly:', () => `\n${missing.join('\n')}\n_readonly:`);
   }
 
   const bodyValue = body ? record.content[body] : undefined;
@@ -94,8 +96,7 @@ function unsetFieldLines(record: StackRecord, type: StackType, body: string | nu
   for (const [name, def] of Object.entries(type.schema)) {
     if (name === body || name in record.content || RESERVED_FRONT_MATTER_KEYS.includes(name))
       continue;
-    const label = def.required ? 'required' : 'optional';
-    lines.push(`# ${name}:`.padEnd(26) + ` # ${label} — ${fieldKindLabel(def)}`);
+    lines.push(`# ${name}:`.padEnd(26) + ` # ${fieldHint(name, def)}`);
   }
   return lines;
 }
@@ -164,6 +165,33 @@ export function fieldKindLabel(def: FieldDef): string {
   // Quoted, so a value holding a space, `|` or newline stays one value on one line.
   if (def.kind === 'enum') return `enum<${def.values.map((v) => JSON.stringify(v)).join(' | ')}>`;
   return def.kind;
+}
+
+/** The comment beside a field in `record.md`: whether it is required, and its kind. */
+export function fieldHint(name: string, def: FieldDef): string {
+  return [
+    `${def.required ? 'required' : 'optional'} — ${fieldKindLabel(def)}`,
+    ...itemEnumNotes(name, def),
+  ].join('; ');
+}
+
+/**
+ * A list of objects gets no line per item property, so the enums inside it
+ * are named on the list's own line.
+ */
+function itemEnumNotes(name: string, def: FieldDef): string[] {
+  let inner = def;
+  while (inner.kind === 'array' && !inner.open) inner = inner.items;
+  return def.kind === 'array' && inner.kind === 'object' ? enumNotes(name, def) : [];
+}
+
+function enumNotes(path: string, def: FieldDef): string[] {
+  if (def.kind === 'enum') return [`${path}: ${fieldKindLabel(def)}`];
+  if (def.kind === 'array' && !def.open) return enumNotes(`${path}[]`, def.items);
+  if (def.kind === 'object' && !def.open) {
+    return Object.entries(def.properties).flatMap(([k, d]) => enumNotes(`${path}.${k}`, d));
+  }
+  return [];
 }
 
 export function formatSchema(schema: TypeSchema, indent = 0): string {

@@ -5,8 +5,8 @@
  * type has a body field. See docs/design.md § Schema-driven front matter.
  */
 
-import type { FieldDef, StackType, TypeSchema } from '@haverstack/core';
-import { bodyFieldOf, fieldKindLabel, RESERVED_FRONT_MATTER_KEYS } from './format.js';
+import type { StackType, TypeSchema } from '@haverstack/core';
+import { bodyFieldOf, fieldHint, RESERVED_FRONT_MATTER_KEYS } from './format.js';
 
 export type ScaffoldOptions = {
   /** Client-minted id to pin, from `--id`. */
@@ -59,10 +59,7 @@ function fieldLines(
   if (!def.required && minimal) return [];
   const pad = '  '.repeat(indent);
   const mark = def.required ? '' : '# ';
-  const hint = [
-    `${def.required ? 'required' : 'optional'} — ${fieldKindLabel(def)}`,
-    ...itemEnumNotes(name, def),
-  ].join('; ');
+  const hint = fieldHint(name, def);
 
   // `open: true` declares no interior to scaffold — a single line stands
   // for the whole field, same as any other leaf.
@@ -85,25 +82,6 @@ function fieldLines(
           ? ' false'
           : '';
   return [hinted(`${pad}${mark}${name}:${value}`, hint)];
-}
-
-/**
- * A list of objects scaffolds as `[]`, with no line per item property, so
- * the enums inside it are named on the list's own line.
- */
-function itemEnumNotes(name: string, def: FieldDef): string[] {
-  let inner = def;
-  while (inner.kind === 'array' && !inner.open) inner = inner.items;
-  return def.kind === 'array' && inner.kind === 'object' ? enumNotes(name, def) : [];
-}
-
-function enumNotes(path: string, def: FieldDef): string[] {
-  if (def.kind === 'enum') return [`${path}: ${fieldKindLabel(def)}`];
-  if (def.kind === 'array' && !def.open) return enumNotes(`${path}[]`, def.items);
-  if (def.kind === 'object' && !def.open) {
-    return Object.entries(def.properties).flatMap(([k, d]) => enumNotes(`${path}.${k}`, d));
-  }
-  return [];
 }
 
 /** `<lhs>` padded to a column, then `  # <note>`. */

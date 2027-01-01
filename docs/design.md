@@ -315,8 +315,9 @@ Body text goes here — the schema's one `text` field.
   `date`/`record-ref`/`file-ref` round-trip as YAML scalars; `array` and `object` fields
   as nested YAML.
 - **An `enum` field lists its allowed values** wherever its kind is labelled — the
-  scaffold and `types show` — including inside arrays and objects. A list of objects
-  scaffolds as `[]`, so the enums of its items are named on the list's own line.
+  scaffold, `edit --all` and `types show` — including inside arrays and objects. In
+  `record.md` a list of objects has no line per item property, so the enums of its items
+  are named on the list's own line.
 - **Required fields are scaffolded present; optional fields commented-out.** Discoverable
   without being noisy — `hstack new --minimal` scaffolds only required fields, and
   `hstack edit` shows only fields that are set (plus `--all` to surface the rest).
@@ -360,7 +361,7 @@ pre-flight.
 - **a field the schema does not declare is rejected**, at every depth — matching core's
   own stance (a stray key is a typo, stale data, or a native field that landed in
   content by mistake). A field declared `open: true` is the deliberate exception: its
-  interior is unvalidated, though it is still held to being the array or object the
+  interior is not checked against a schema, though it is still held to being the array or object the
   schema says it is, and field-name characters are still checked inside it.
 - `date` fields against the ISO shape core pins (a regex, then `Date.parse` as a
   calendar check) — not bare `Date.parse`.

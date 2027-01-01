@@ -202,3 +202,24 @@ describe('enum fields in a schema listing', () => {
     expect(out.match(/^ {2}state {2}enum<"open" \| "done">$/gm)).toHaveLength(3);
   });
 });
+
+describe('optional fields listed by { all: true }', () => {
+  const render = (schema: StackType['schema']) =>
+    renderRecord({ ...baseRecord, content: {} }, { ...noteType, schema }, { all: true });
+
+  it('lists enum values verbatim, replacement patterns included', () => {
+    const values = ['$', '$$', '$&', "$'", '$`'];
+    const text = render({ price: { kind: 'enum', values } });
+    expect(text).toContain(`# optional — enum<"$" | "$$" | "$&" | "$'" | "$\`">\n_readonly:`);
+  });
+
+  it('names the enums inside an unset list of objects', () => {
+    const text = render({
+      tasks: {
+        kind: 'array',
+        items: { kind: 'object', properties: { state: { kind: 'enum', values: ['open'] } } },
+      },
+    });
+    expect(text).toContain('# optional — array<object>; tasks[].state: enum<"open">');
+  });
+});
