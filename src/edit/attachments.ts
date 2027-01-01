@@ -157,12 +157,18 @@ function safeName(stored: unknown, fileId: string): string {
   // The UTF-8 round trip leaves the name as it will be on disk.
   const last = Buffer.from(stored.split(/[/\\]/).pop()!)
     .toString()
-    .replace(/\p{Cc}/gu, '');
-  if (!last.trim() || /^\.+$/.test(last)) return fallback;
-  // Windows drops trailing dots and spaces, so "record.md." is record.md there.
-  const key = foldName(last.replace(/[. ]+$/, ''));
-  if (RESERVED_WORKING_FILES.some((r) => foldName(r) === key)) return fallback;
-  return shorten(last);
+    .replace(/\p{Cc}/gu, '')
+    // On NTFS a colon names a stream: "record.md::$DATA" is record.md.
+    .replaceAll(':', '_');
+  const name = trimEnding(last);
+  if (!name.trim()) return fallback;
+  if (RESERVED_WORKING_FILES.some((r) => foldName(r) === foldName(name))) return fallback;
+  return trimEnding(shorten(name));
+}
+
+/** Windows drops trailing dots and spaces, so "a.txt." and "a.txt" are one file there. */
+function trimEnding(name: string): string {
+  return name.replace(/[. ]+$/, '');
 }
 
 function shorten(name: string): string {

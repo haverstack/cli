@@ -145,11 +145,14 @@ describe('downloadEmbeds with untrusted filenames', () => {
       '.HStack-Lock.JSON',
       '../Record.md',
       'record.md. ',
+      'record.md::$DATA',
       'rec\u0000ord.md',
     ];
     const expected: Record<string, string> = {};
     for (const [i, name] of names.entries()) {
-      expected[fallback(await embed(`file ${i}`, name))] = `file ${i}`;
+      const fileId = await embed(`file ${i}`, name);
+      // A stream suffix stops being one, so the name is no longer reserved.
+      expected[name.includes(':') ? 'record.md__$DATA' : fallback(fileId)] = `file ${i}`;
     }
 
     expect(await downloadEmbeds(stack, id, work)).toEqual([]);
@@ -179,6 +182,23 @@ describe('downloadEmbeds with untrusted filenames', () => {
     const files = await downloaded();
     expect(Object.values(files).sort()).toEqual(['lower', 'upper']);
     expect(new Set(Object.keys(files).map((n) => n.toLowerCase())).size).toBe(2);
+  });
+
+  it('returns no name that Windows would read as another file', async () => {
+    await embed('plain', 'a.txt');
+    await embed('dotted', 'a.txt.');
+    await embed('spaced', 'a.txt ');
+    await embed('stream', 'a.txt:hidden');
+    await embed('cut', `${'n'.repeat(199)}.${'x'.repeat(300)}`);
+
+    expect(await downloadEmbeds(stack, id, work)).toEqual([]);
+    expect(await downloaded()).toEqual({
+      'a.txt': 'plain',
+      'a (2).txt': 'dotted',
+      'a (3).txt': 'spaced',
+      'a.txt_hidden': 'stream',
+      ['n'.repeat(199)]: 'cut',
+    });
   });
 
   it('shortens a name too long for a file system, keeping the extension', async () => {

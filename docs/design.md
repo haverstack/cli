@@ -530,10 +530,11 @@ refuses a type id with an `@version`, and the CLI passes that refusal through. `
   open in a file manager next to the editor. `hstack edit` downloads a record's existing
   embeds into the working dir first, so it's a faithful starting point either way.
   A stored filename is whatever the uploader chose, so the download uses only its last
-  path segment (`/` or `\`), without control characters, shortened if too long but keeping
-  the extension. A name with nothing usable left, or one that would replace `record.md` or
-  the lock file, becomes `<fileId prefix>.bin`. Names that differ only in case are numbered
-  apart, as identical ones are.
+  path segment (`/` or `\`), without control characters or trailing dots and spaces, with
+  `:` replaced by `_`, shortened if too long but keeping the extension. A name with
+  nothing usable left, or one that would replace `record.md` or the lock file, becomes
+  `<fileId prefix>.bin`. Names that differ only in case are numbered apart, as identical
+  ones are.
 - **`hstack attach add <id> --label <l> --file <p>`** / **`attach rm <id> --label <l>
 --file-id <sha256>`** for attaching outside an edit session, or with a non-`embed`
   label. `add`'s mimeType is guessed from the extension (core's own
