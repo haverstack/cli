@@ -5,7 +5,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { processEnvironment, withEnvironment, type Environment } from '../environment.js';
 import { registerAccess } from './access.js';
 import { registerAssociations } from './associations.js';
@@ -26,8 +26,10 @@ export type Program = {
   /**
    * Run one command line (without `node` and the script) and return its exit
    * code. Build a new program for each: commander keeps parsed options.
+   * `exit` is called when commander itself ends the run (help, --version, a
+   * usage error), for a caller that has to stop there and then.
    */
-  run: (args: string[]) => Promise<number>;
+  run: (args: string[], exit?: (code: number) => void) => Promise<number>;
 };
 
 export function buildProgram(
@@ -69,7 +71,7 @@ export function buildProgram(
 
   return {
     command: program,
-    run: (args) =>
+    run: (args, exit) =>
       withEnvironment(environment, async () => {
         exitCode = 0;
         try {
@@ -78,6 +80,7 @@ export function buildProgram(
           const failure = describeFailure(error);
           if (failure.message !== null) err(`${failure.message}\n`);
           exitCode = failure.exitCode;
+          if (error instanceof CommanderError) exit?.(exitCode);
         }
         return exitCode;
       }),

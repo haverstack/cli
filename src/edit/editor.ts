@@ -7,7 +7,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import type { Config } from '../config.js';
-import { environment } from '../environment.js';
+import { cwdOverride, environment } from '../environment.js';
 
 /** `config.editor`, else `$VISUAL`, else `$EDITOR`, else `''` (none configured). */
 export function resolveEditorCommand(config: Config): string {
@@ -83,7 +83,8 @@ export function launchEditor(command: string, filePath: string, wait: boolean): 
   const parts = tokenize(command);
   if (parts.length === 0) throw new NoEditorError();
   const [cmd, ...args] = parts;
-  const { env, cwd } = environment();
+  const { env } = environment();
+  const cwd = cwdOverride();
 
   if (wait) {
     const res = spawnSync(cmd, [...args, filePath], { env, cwd, stdio: 'inherit' });
@@ -100,7 +101,8 @@ export function launchExplorer(dir: string): void {
   const opener =
     process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
   try {
-    const { env, cwd } = environment();
+    const { env } = environment();
+    const cwd = cwdOverride();
     const child = spawn(opener, [dir], { env, cwd, stdio: 'ignore', detached: true });
     child.on('error', () => {});
     child.unref();

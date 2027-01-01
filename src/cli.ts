@@ -14,5 +14,7 @@ const program = buildProgram(
   (chunk) => process.stderr.write(chunk),
 );
 
-const exitCode = await program.run(process.argv.slice(2));
+// Exiting at once after help or a usage error keeps a closed pipe quiet: the
+// write error has no time to surface as an unhandled 'error' event.
+const exitCode = await program.run(process.argv.slice(2), (code) => process.exit(code));
 if (exitCode !== 0) process.exitCode = exitCode;

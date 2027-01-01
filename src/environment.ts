@@ -6,7 +6,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 
 export type Environment = {
   env: NodeJS.ProcessEnv;
@@ -36,10 +36,20 @@ export function environment(): Environment {
 }
 
 /**
- * A user-given path, ready to open. Left as typed when the working directory
- * is the process's own, so a file error quotes what the user wrote.
+ * The working directory where it differs from the process's own, else
+ * undefined: a child process and a relative path then inherit it unasked,
+ * which still works in a removed directory.
+ */
+export function cwdOverride(): string | undefined {
+  const current = environment();
+  return current === processEnvironment ? undefined : current.cwd;
+}
+
+/**
+ * A user-given path, ready to open. Left as typed where there is no override,
+ * so a file error quotes what the user wrote.
  */
 export function fromCwd(path: string): string {
-  const { cwd } = environment();
-  return cwd === process.cwd() ? path : resolve(cwd, path);
+  const cwd = cwdOverride();
+  return cwd === undefined || isAbsolute(path) ? path : resolve(cwd, path);
 }

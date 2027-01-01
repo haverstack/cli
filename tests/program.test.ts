@@ -517,6 +517,29 @@ describe('a command line', () => {
   });
 });
 
+describe('the exit callback', () => {
+  const exits = async (...args: string[]) => {
+    const exit = vi.fn();
+    const discard = () => {};
+    await buildProgram(discard, discard, environment).run(args, exit);
+    return exit.mock.calls;
+  };
+
+  it.each([
+    [['--help'], 0],
+    [['--version'], 0],
+    [['ls', '--help'], 0],
+    [['bogus'], 1],
+    [['stack'], 1],
+  ])('is called when commander ends %j', async (args, code) => {
+    expect(await exits(...args)).toEqual([[code]]);
+  });
+
+  it.each([[['ls']], [['show', 'nope']]])('is left alone after %j runs', async (args) => {
+    expect(await exits(...args)).toEqual([]);
+  });
+});
+
 describe('the environment given to a program', () => {
   it('resolves a relative path against its working directory', async () => {
     await writeFile(join(temp.dir, 'note.txt'), 'hello');
