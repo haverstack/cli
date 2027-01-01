@@ -1,5 +1,39 @@
 # @haverstack/cli
 
+## 0.5.0
+
+### Minor Changes
+
+- [#6](https://github.com/haverstack/cli/pull/6) [`d8e0d92`](https://github.com/haverstack/cli/commit/d8e0d929337d80f6d9362ff91e1597ddcdebb9cd) Thanks [@cuibonobo-agent](https://github.com/apps/cuibonobo-agent)! - Move to `@haverstack/core` 0.50 and the matching adapters. Requires Node 22.5 or later, a current
+  stack server, and stores in the current format.
+  
+  - `grant add`, `grant rm` and `grant ls --type` take a base id (`com.example/note`), not a versioned
+    type id.
+  - `commit` writes parent, tags and changed content as separate fenced writes, and is safe to run
+    again after a partial failure.
+  - `perm add` and `perm rm` each change read and write in a single write.
+  - Commands given a soft-deleted record say it is deleted and how to restore it.
+  - Authorship is shown as `createdBy`/`updatedBy`, naming the principal where one acted.
+
+- [#10](https://github.com/haverstack/cli/pull/10) [`a08d72c`](https://github.com/haverstack/cli/commit/a08d72cacd1a9c458a530c6d6e2f96e058d859c0) Thanks [@cuibonobo-agent](https://github.com/apps/cuibonobo-agent)! - Show an enum field's allowed values in scaffolded records, `types show` and `renderRecord`'s `all`
+  listing, which now lays unset objects out property by property. Before
+  writing, refuse a value outside an enum's list, non-finite numbers, non-JSON values and over-deep
+  nesting, inside open containers too, naming the field.
+
+- [#12](https://github.com/haverstack/cli/pull/12) [`517c70d`](https://github.com/haverstack/cli/commit/517c70dc0fe99ca1edaf299a62fa34ffd4c6be10) Thanks [@cuibonobo-agent](https://github.com/apps/cuibonobo-agent)! - The exported command functions now resolve to `{ data, text }`: the plain result and the
+  text the CLI prints. They no longer take a `json` argument, `commitEdit` reports a failure
+  through `failed` and `data.status`, and `reconcileAttachments` also says which files it
+  attached and detached. The `hstack` command line behaves as before.
+
+- [#9](https://github.com/haverstack/cli/pull/9) [`919e951`](https://github.com/haverstack/cli/commit/919e951f3f788b9d2d0a3139383c07d78d6e2abe) Thanks [@cuibonobo-agent](https://github.com/apps/cuibonobo-agent)! - `stack add` no longer overwrites a private key: if the profile name's key file already
+  exists, it refuses and saves no profile. Keys are stored with `@haverstack/keys`, as a bare
+  JWK. Key files in the old shape aren't read, so add those profiles again under a new name
+  or after moving the file away.
+
+- [#11](https://github.com/haverstack/cli/pull/11) [`f80dafd`](https://github.com/haverstack/cli/commit/f80dafd21edbf665232f7c80d3e47a889371daad) Thanks [@cuibonobo-agent](https://github.com/apps/cuibonobo-agent)! - `edit` writes downloaded attachments only directly inside the working directory. Stored
+  filenames are reduced to a safe local name, so they can't escape it, replace `record.md` or
+  the lock file, or overwrite each other or any file already there.
+
 ## 0.4.0
 
 ### Minor Changes
