@@ -2,8 +2,8 @@
  * `hstack ls | show | versions | rm | restore` — read records, and the two
  * lifecycle verbs that don't need an editor.
  *
- * Every listing loops the cursor to exhaustion (see paginate.ts); `--json`
- * emits the raw records for piping. `show` renders the `record.md` view
+ * Every listing loops the cursor to exhaustion (see paginate.ts); `data` is
+ * the raw records, for `--json` piping. `show` renders the `record.md` view
  * (record/format.ts). See docs/design.md § Command surface.
  */
 
@@ -13,7 +13,7 @@ import { renderRecord, summarize } from '../record/format.js';
 import { attachmentFilenames } from '../edit/attachments.js';
 import { shortDid } from '../config.js';
 import { findRecord } from '../lookup.js';
-import { iso } from '../util.js';
+import { iso, type CommandResult } from '../util.js';
 
 export type ListOptions = {
   typeId?: string;
@@ -22,10 +22,12 @@ export type ListOptions = {
   root?: boolean;
   tags?: string[];
   limit?: number;
-  json?: boolean;
 };
 
-export async function listRecords(stack: Stack, opts: ListOptions): Promise<string> {
+export async function listRecords(
+  stack: Stack,
+  opts: ListOptions,
+): Promise<CommandResult<StackRecord[]>> {
   if (opts.root && opts.parent) {
     throw new Error('Pass either --root or --parent <id>, not both.');
   }
@@ -38,8 +40,7 @@ export async function listRecords(stack: Stack, opts: ListOptions): Promise<stri
   if (opts.tags && opts.tags.length > 0) filter.tags = opts.tags;
 
   const records = await queryAll(stack, { filter }, opts.limit);
-  if (opts.json) return JSON.stringify(records, null, 2);
-  if (records.length === 0) return 'No matching records.';
+  if (records.length === 0) return { data: records, text: 'No matching records.' };
 
   // The type column is redundant when the query already pins one exact type.
   const showType = !(opts.typeId && !opts.base);
@@ -52,65 +53,105 @@ export async function listRecords(stack: Stack, opts: ListOptions): Promise<stri
       : `${id.padEnd(idWidth)}  ${summary}`
     ).trimEnd();
 
-  return [
+  const text = [
     row('ID', 'TYPE', 'SUMMARY'),
     ...records.map((r) => row(r.id, r.typeId, r.deletedAt ? '(deleted)' : summarize(r))),
   ].join('\n');
+  return { data: records, text };
 }
 
-export type ShowOptions = { json?: boolean; history?: boolean };
+export type ShowOptions = {
+  history?: boolean;
+  /** The caller wants `data` alone: skip rendering, and the lookups it needs. */
+  dataOnly?: boolean;
+};
 
-export async function showRecord(stack: Stack, id: string, opts: ShowOptions): Promise<string> {
+export type ShowData = StackRecord | { record: StackRecord; versions: RecordVersion[] };
+
+export async function showRecord(
+  stack: Stack,
+  id: string,
+  opts: ShowOptions,
+): Promise<CommandResult<ShowData>> {
   const record = await findRecord(stack, id);
   const type = await stack.getType(record.typeId);
-
-  if (opts.json) {
-    const payload = opts.history ? { record, versions: await stack.getVersions(id) } : record;
-    return JSON.stringify(payload, null, 2);
-  }
+  const versions = opts.history ? await stack.getVersions(id) : undefined;
+  const data = versions ? { record, versions } : record;
+  if (opts.dataOnly) return { data, text: '' };
 
   const filenames = await attachmentFilenames(stack, record.associations);
   let text = renderRecord(record, type, { attachmentFilenames: filenames });
-  if (opts.history) {
-    text += `\nVersions\n${formatVersions(record, await stack.getVersions(id))}`;
+  if (versions) {
+    text += `\nVersions\n${formatVersions(record, versions)}`;
   }
-  return text;
+  return { data, text };
 }
 
-export async function recordVersions(stack: Stack, id: string, json: boolean): Promise<string> {
+export async function recordVersions(
+  stack: Stack,
+  id: string,
+): Promise<CommandResult<RecordVersion[]>> {
   const record = await findRecord(stack, id);
   const versions = await stack.getVersions(id);
-  if (json) return JSON.stringify(versions, null, 2);
-  return formatVersions(record, versions);
+  return { data: versions, text: formatVersions(record, versions) };
 }
 
-export async function removeRecord(stack: Stack, id: string, hard: boolean): Promise<string> {
+export type Removal = {
+  recordId: string;
+  /** `none` when a soft delete found the record already deleted. */
+  action: 'deleted' | 'purged' | 'none';
+  /** Files a purged record referenced, whose bytes are still stored. */
+  referencedFileIds: string[];
+};
+
+export async function removeRecord(
+  stack: Stack,
+  id: string,
+  hard: boolean,
+): Promise<CommandResult<Removal>> {
   const record = await findRecord(stack, id);
+  const result = (action: Removal['action'], text: string, referencedFileIds: string[] = []) => ({
+    data: { recordId: id, action, referencedFileIds },
+    text,
+  });
   if (hard) {
     // A purge destroys the only rows naming the files the record
     // referenced, so core reports them rather than deleting bytes on its
     // own — GC can no longer see they were ever referenced.
     const { referencedFileIds } = await stack.delete(id, { purge: true });
     const purged = `Purged ${id}. This cannot be undone.`;
-    return referencedFileIds.length === 0
-      ? purged
-      : [
-          purged,
-          `It referenced ${referencedFileIds.length} file(s); their bytes are still stored:`,
-          ...referencedFileIds.map((f) => `  ${f}`),
-        ].join('\n');
+    const text =
+      referencedFileIds.length === 0
+        ? purged
+        : [
+            purged,
+            `It referenced ${referencedFileIds.length} file(s); their bytes are still stored:`,
+            ...referencedFileIds.map((f) => `  ${f}`),
+          ].join('\n');
+    return result('purged', text, referencedFileIds);
   }
-  if (record.deletedAt)
-    return `${id} is already deleted. \`hstack restore ${id}\` to bring it back.`;
+  if (record.deletedAt) {
+    return result('none', `${id} is already deleted. \`hstack restore ${id}\` to bring it back.`);
+  }
   await stack.delete(id);
-  return `Deleted ${id} (soft). \`hstack restore ${id}\` to undo.`;
+  return result('deleted', `Deleted ${id} (soft). \`hstack restore ${id}\` to undo.`);
 }
 
-export async function restoreRecord(stack: Stack, id: string): Promise<string> {
+export type Restoration = { recordId: string; changed: boolean; version: number };
+
+export async function restoreRecord(stack: Stack, id: string): Promise<CommandResult<Restoration>> {
   const record = await findRecord(stack, id);
-  if (!record.deletedAt) return `${id} is not deleted.`;
+  if (!record.deletedAt) {
+    return {
+      data: { recordId: id, changed: false, version: record.version },
+      text: `${id} is not deleted.`,
+    };
+  }
   const restored = await stack.undelete(id);
-  return `Restored ${id}, v${restored.version}.`;
+  return {
+    data: { recordId: id, changed: true, version: restored.version },
+    text: `Restored ${id}, v${restored.version}.`,
+  };
 }
 
 function formatVersions(record: StackRecord, versions: RecordVersion[]): string {

@@ -91,6 +91,9 @@ async function writeNewFile(
   }
 }
 
+/** The fileIds a reconcile associated and dissociated. */
+export type Reconciliation = { attached: string[]; detached: string[]; warnings: string[] };
+
 /**
  * Reconcile `embed` attachments against the working directory: a file
  * whose content isn't already an embed is uploaded and associated; an
@@ -103,8 +106,10 @@ export async function reconcileAttachments(
   stack: Stack,
   recordId: string,
   dir: string,
-): Promise<string[]> {
+): Promise<Reconciliation> {
   const warnings: string[] = [];
+  const attached: string[] = [];
+  const detached: string[] = [];
   const names = await filesIn(dir);
 
   const record = await stack.get(recordId);
@@ -136,6 +141,7 @@ export async function reconcileAttachments(
           },
         },
       ]);
+      attached.push(fileId);
     } catch (err) {
       warnings.push(`could not attach "${name}": ${(err as Error).message}`);
     }
@@ -147,12 +153,13 @@ export async function reconcileAttachments(
       await stack.editAssociations(recordId, [
         { op: 'remove', association: { kind: 'attachment', label: EMBED_LABEL, fileId } },
       ]);
+      detached.push(fileId);
     } catch (err) {
       warnings.push(`could not detach ${fileId.slice(0, 12)}…: ${(err as Error).message}`);
     }
   }
 
-  return warnings;
+  return { attached, detached, warnings };
 }
 
 async function filenameFor(

@@ -15,6 +15,7 @@
 import type { Association, Stack, StackRecord } from '@haverstack/core';
 import { requireLiveRecord } from '../lookup.js';
 import { parseLinkTarget, showLinkTarget } from '../target.js';
+import type { CommandResult } from '../util.js';
 
 /** How many associations the record carries — enough to tell a no-op apart. */
 function count(record: StackRecord): number {
@@ -25,34 +26,64 @@ function has(associations: Association[] | undefined, label: string): boolean {
   return (associations ?? []).some((a) => a.kind === 'tag' && a.label === label);
 }
 
-export async function tagAdd(stack: Stack, id: string, label: string): Promise<string> {
+export type TagChange = { recordId: string; label: string; changed: boolean };
+
+export async function tagAdd(
+  stack: Stack,
+  id: string,
+  label: string,
+): Promise<CommandResult<TagChange>> {
   const before = await requireLiveRecord(stack, id);
-  if (has(before.associations, label)) return `${id} is already tagged "${label}".`;
+  const result = (changed: boolean, text: string) => ({
+    data: { recordId: id, label, changed },
+    text,
+  });
+  if (has(before.associations, label)) return result(false, `${id} is already tagged "${label}".`);
   await stack.editAssociations(id, [{ op: 'add', association: { kind: 'tag', label } }]);
-  return `${id} is tagged "${label}".`;
+  return result(true, `${id} is tagged "${label}".`);
 }
 
-export async function tagRemove(stack: Stack, id: string, label: string): Promise<string> {
+export async function tagRemove(
+  stack: Stack,
+  id: string,
+  label: string,
+): Promise<CommandResult<TagChange>> {
   const before = await requireLiveRecord(stack, id);
-  if (!has(before.associations, label))
-    return `${id} is not tagged "${label}" — nothing to remove.`;
+  const result = (changed: boolean, text: string) => ({
+    data: { recordId: id, label, changed },
+    text,
+  });
+  if (!has(before.associations, label)) {
+    return result(false, `${id} is not tagged "${label}" — nothing to remove.`);
+  }
   await stack.editAssociations(id, [{ op: 'remove', association: { kind: 'tag', label } }]);
-  return `${id} is no longer tagged "${label}".`;
+  return result(true, `${id} is no longer tagged "${label}".`);
 }
+
+export type LinkChange = {
+  recordId: string;
+  label: string;
+  target: ReturnType<typeof parseLinkTarget>;
+  changed: boolean;
+};
 
 export async function linkAdd(
   stack: Stack,
   id: string,
   label: string,
   to: string,
-): Promise<string> {
+): Promise<CommandResult<LinkChange>> {
   const target = parseLinkTarget(to);
   const before = await requireLiveRecord(stack, id);
   const after = await stack.editAssociations(id, [
     { op: 'add', association: { kind: 'relationship', label, target } },
   ]);
   const arrow = `${id} --${label}--> ${showLinkTarget(target)}`;
-  return count(after) === count(before) ? `${arrow} — already linked.` : `${arrow}.`;
+  const changed = count(after) !== count(before);
+  return {
+    data: { recordId: id, label, target, changed },
+    text: changed ? `${arrow}.` : `${arrow} — already linked.`,
+  };
 }
 
 export async function linkRemove(
@@ -60,14 +91,16 @@ export async function linkRemove(
   id: string,
   label: string,
   to: string,
-): Promise<string> {
+): Promise<CommandResult<LinkChange>> {
   const target = parseLinkTarget(to);
   const before = await requireLiveRecord(stack, id);
   const after = await stack.editAssociations(id, [
     { op: 'remove', association: { kind: 'relationship', label, target } },
   ]);
   const arrow = `${id} --${label}--> ${showLinkTarget(target)}`;
-  return count(after) === count(before)
-    ? `No such link: ${arrow} — nothing to remove.`
-    : `Removed ${arrow}.`;
+  const changed = count(after) !== count(before);
+  return {
+    data: { recordId: id, label, target, changed },
+    text: changed ? `Removed ${arrow}.` : `No such link: ${arrow} — nothing to remove.`,
+  };
 }

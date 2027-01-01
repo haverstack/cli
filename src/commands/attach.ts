@@ -11,18 +11,28 @@ import { basename } from 'node:path';
 import type { Stack } from '@haverstack/core';
 import { inferContentTypeFromFilename } from '@haverstack/core/wire';
 import { requireLiveRecord } from '../lookup.js';
+import { fromCwd } from '../environment.js';
+import type { CommandResult } from '../util.js';
+
+export type Attached = {
+  recordId: string;
+  label: string;
+  filename: string;
+  fileId: string;
+  attachmentRecordId: string;
+};
 
 export async function attachAdd(
   stack: Stack,
   id: string,
   label: string,
   filePath: string,
-): Promise<string> {
+): Promise<CommandResult<Attached>> {
   await requireLiveRecord(stack, id);
 
   let bytes: Uint8Array;
   try {
-    bytes = await readFile(filePath);
+    bytes = await readFile(fromCwd(filePath));
   } catch (err) {
     throw new Error(`Could not read "${filePath}": ${(err as Error).message}`, { cause: err });
   }
@@ -44,21 +54,30 @@ export async function attachAdd(
       },
     },
   ]);
-  return `${id}: attached "${name}" (${attachment.content.fileId.slice(0, 12)}…) as "${label}".`;
+  const { fileId } = attachment.content;
+  return {
+    data: { recordId: id, label, filename: name, fileId, attachmentRecordId: attachment.id },
+    text: `${id}: attached "${name}" (${fileId.slice(0, 12)}…) as "${label}".`,
+  };
 }
+
+export type Detached = { recordId: string; label: string; fileId: string; changed: boolean };
 
 export async function attachRemove(
   stack: Stack,
   id: string,
   label: string,
   fileId: string,
-): Promise<string> {
+): Promise<CommandResult<Detached>> {
   const before = await requireLiveRecord(stack, id);
   const after = await stack.editAssociations(id, [
     { op: 'remove', association: { kind: 'attachment', label, fileId } },
   ]);
-  if ((after.associations ?? []).length === (before.associations ?? []).length) {
-    return `${id}: no "${label}" attachment for ${fileId.slice(0, 12)}… — nothing to detach.`;
-  }
-  return `${id}: detached "${label}" (${fileId.slice(0, 12)}…).`;
+  const changed = (after.associations ?? []).length !== (before.associations ?? []).length;
+  return {
+    data: { recordId: id, label, fileId, changed },
+    text: changed
+      ? `${id}: detached "${label}" (${fileId.slice(0, 12)}…).`
+      : `${id}: no "${label}" attachment for ${fileId.slice(0, 12)}… — nothing to detach.`,
+  };
 }

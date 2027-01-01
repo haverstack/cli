@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Stack } from '@haverstack/core';
 import { MemoryAdapter } from '@haverstack/core/testing';
-import { listRecords, recordVersions, showRecord } from '../src/commands/records.js';
+import {
+  listRecords,
+  recordVersions,
+  removeRecord,
+  restoreRecord,
+  showRecord,
+} from '../src/commands/records.js';
 import { showType } from '../src/commands/types.js';
 
 let stack: Stack;
@@ -40,23 +46,23 @@ beforeEach(async () => {
 
 describe('listRecords', () => {
   it('lists all records with a TYPE column, id-summary rows', async () => {
-    const text = await listRecords(stack, {});
+    const text = (await listRecords(stack, {})).text;
     expect(text.split('\n')).toHaveLength(4); // header + 3
     expect(text).toMatch(/^ID\s+TYPE\s+SUMMARY$/m);
     expect(text).toMatch(/com\.example\/note@1\s+Inbox/);
   });
 
   it('drops the TYPE column when a single exact type is queried', async () => {
-    const text = await listRecords(stack, { typeId: 'com.example/note@1' });
+    const text = (await listRecords(stack, { typeId: 'com.example/note@1' })).text;
     expect(text).toMatch(/^ID\s+SUMMARY$/m);
     expect(text).not.toContain('com.example/note@1');
   });
 
   it('filters by parent, root, and tag', async () => {
-    expect(await listRecords(stack, { parent: inboxId, json: true })).toContain('"Child"');
-    const roots = JSON.parse(await listRecords(stack, { root: true, json: true }));
-    expect(roots.every((r: { parentId?: string }) => r.parentId === undefined)).toBe(true);
-    const tagged = JSON.parse(await listRecords(stack, { tags: ['starred'], json: true }));
+    expect((await listRecords(stack, { parent: inboxId })).data).toMatchObject([{ id: noteId }]);
+    const roots = (await listRecords(stack, { root: true })).data;
+    expect(roots.every((r) => r.parentId === undefined)).toBe(true);
+    const tagged = (await listRecords(stack, { tags: ['starred'] })).data;
     expect(tagged).toHaveLength(1);
   });
 
@@ -65,9 +71,9 @@ describe('listRecords', () => {
   });
 
   it('honors --limit and reports an empty result', async () => {
-    const one = JSON.parse(await listRecords(stack, { limit: 1, json: true }));
+    const one = (await listRecords(stack, { limit: 1 })).data;
     expect(one).toHaveLength(1);
-    expect(await listRecords(stack, { typeId: 'com.example/ghost@1' })).toBe(
+    expect((await listRecords(stack, { typeId: 'com.example/ghost@1' })).text).toBe(
       'No matching records.',
     );
   });
@@ -76,15 +82,16 @@ describe('listRecords', () => {
 describe('showRecord', () => {
   it('renders front matter + body and can append history', async () => {
     await stack.patchContent(noteId, { title: 'Child v2' });
-    const text = await showRecord(stack, noteId, { history: true });
+    const text = (await showRecord(stack, noteId, { history: true })).text;
     expect(text).toMatch(/^---\n/);
     expect(text).toContain('tags:');
     expect(text).toMatch(/Versions\nVER\s+UPDATED/);
   });
 
-  it('emits the record as JSON under --json', async () => {
-    const parsed = JSON.parse(await showRecord(stack, noteId, { json: true }));
-    expect(parsed.id).toBe(noteId);
+  it('answers with the record itself, unrendered when only data is wanted', async () => {
+    const { data, text } = await showRecord(stack, noteId, { dataOnly: true });
+    expect(data).toMatchObject({ id: noteId });
+    expect(text).toBe('');
   });
 
   it('errors on a missing id', async () => {
@@ -95,12 +102,12 @@ describe('showRecord', () => {
 describe('recordVersions', () => {
   it('reports "no prior versions" for an untouched record', async () => {
     // inbox was only created.
-    expect(await recordVersions(stack, inboxId, false)).toMatch(/no prior versions/);
+    expect((await recordVersions(stack, inboxId)).text).toMatch(/no prior versions/);
   });
 
   it('lists prior versions after an update', async () => {
     await stack.patchContent(inboxId, { title: 'again' });
-    const text = await recordVersions(stack, inboxId, false);
+    const text = (await recordVersions(stack, inboxId)).text;
     expect(text).toMatch(/^VER\s+UPDATED/m);
     expect(text).toMatch(/current: v2/);
   });
@@ -112,22 +119,41 @@ describe('recordVersions', () => {
       { actor: { subjectId: 'did:key:zAlice', principalId: 'did:key:zApp' } },
     );
     await stack.patchContent(inboxId, { title: 'and again' });
-    expect(await recordVersions(stack, inboxId, false)).toMatch(/did:key:zAlice via did:key:zApp/);
+    expect((await recordVersions(stack, inboxId)).text).toMatch(/did:key:zAlice via did:key:zApp/);
   });
 
   it('errors on a missing id', async () => {
-    await expect(recordVersions(stack, 'nope', false)).rejects.toThrow(/No record/);
+    await expect(recordVersions(stack, 'nope')).rejects.toThrow(/No record/);
+  });
+});
+
+describe('removeRecord / restoreRecord', () => {
+  it('say what each call changed', async () => {
+    const result = async (hard: boolean) => (await removeRecord(stack, noteId, hard)).data;
+
+    expect(await result(false)).toEqual({
+      recordId: noteId,
+      action: 'deleted',
+      referencedFileIds: [],
+    });
+    expect(await result(false)).toMatchObject({ action: 'none' });
+    expect((await restoreRecord(stack, noteId)).data).toMatchObject({
+      recordId: noteId,
+      changed: true,
+    });
+    expect((await restoreRecord(stack, noteId)).data).toMatchObject({ changed: false });
+    expect(await result(true)).toMatchObject({ action: 'purged', referencedFileIds: [] });
   });
 });
 
 describe('showType', () => {
   it('prints a schema table and a header', async () => {
-    const text = await showType(stack, 'com.example/note@1', false);
+    const text = (await showType(stack, 'com.example/note@1')).text;
     expect(text).toMatch(/com\.example\/note@1\s+\(Note\)/);
     expect(text).toMatch(/text\s+text\s+required/);
   });
 
   it('errors on an unknown type', async () => {
-    await expect(showType(stack, 'com.example/ghost@9', false)).rejects.toThrow(/No type/);
+    await expect(showType(stack, 'com.example/ghost@9')).rejects.toThrow(/No type/);
   });
 });

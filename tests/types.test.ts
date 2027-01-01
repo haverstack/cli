@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Stack } from '@haverstack/core';
 import { MemoryAdapter } from '@haverstack/core/testing';
-import { collectTypes, formatTypes, typesDefine } from '../src/commands/types.js';
+import { collectTypes, formatTypes, listTypes, typesDefine } from '../src/commands/types.js';
 
 const freshStack = async () =>
   Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
@@ -35,13 +35,11 @@ describe('collectTypes', () => {
 });
 
 describe('formatTypes', () => {
-  it('emits parseable JSON under --json', async () => {
+  it('answers with the types themselves alongside their table', async () => {
     const stack = await freshStack();
     const types = await collectTypes(stack);
 
-    const parsed = JSON.parse(formatTypes(types, true));
-    expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed).toHaveLength(types.length);
+    expect(await listTypes(stack)).toEqual({ data: types, text: formatTypes(types) });
     await stack.close();
   });
 
@@ -49,14 +47,14 @@ describe('formatTypes', () => {
     const stack = await freshStack();
     const types = await collectTypes(stack);
 
-    const lines = formatTypes(types, false).split('\n');
+    const lines = formatTypes(types).split('\n');
     expect(lines[0]).toMatch(/^TYPE\s+NAME\s+SCHEMA$/);
     expect(lines).toHaveLength(types.length + 1);
     await stack.close();
   });
 
   it('reports an empty stack plainly', () => {
-    expect(formatTypes([], false)).toBe('No types registered.');
+    expect(formatTypes([])).toBe('No types registered.');
   });
 });
 
@@ -85,7 +83,8 @@ describe('typesDefine', () => {
       name: 'Task',
       schema: { title: { kind: 'string', required: true } },
     });
-    const msg = await typesDefine(stack, file);
+    const { data, text: msg } = await typesDefine(stack, file);
+    expect(data).toMatchObject({ change: 'registered', type: { id: 'com.example/task@1' } });
     expect(msg).toMatch(/^Registered com\.example\/task@1 \(Task\), schema [0-9a-f]{12}…\.$/);
     expect((await stack.getType('com.example/task@1'))?.name).toBe('Task');
   });
@@ -109,7 +108,8 @@ describe('typesDefine', () => {
     const type = { id: 'com.example/task@1', name: 'Task', schema: { title: { kind: 'string' } } };
     const file = await spec(type);
     await typesDefine(stack, file);
-    const msg = await typesDefine(stack, file);
+    const { data, text: msg } = await typesDefine(stack, file);
+    expect(data.change).toBe('unchanged');
     expect(msg).toMatch(/already registered.*no change/);
   });
 
@@ -124,7 +124,8 @@ describe('typesDefine', () => {
       { id: 'com.example/task@1', name: 'Todo', schema: { title: { kind: 'string' } } },
       'renamed.json',
     );
-    const msg = await typesDefine(stack, file2);
+    const { data, text: msg } = await typesDefine(stack, file2);
+    expect(data.change).toBe('renamed');
     expect(msg).toMatch(/renamed to "Todo"/);
     expect((await stack.getType('com.example/task@1'))?.name).toBe('Todo');
   });
@@ -144,7 +145,8 @@ describe('typesDefine', () => {
       },
       'extended.json',
     );
-    const msg = await typesDefine(stack, file2);
+    const { data, text: msg } = await typesDefine(stack, file2);
+    expect(data.change).toBe('extended');
     expect(msg).toMatch(/extended additively/);
   });
 

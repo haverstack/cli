@@ -25,6 +25,7 @@ import {
   showPermissionTarget,
   type PermissionTarget,
 } from '../target.js';
+import type { CommandResult } from '../util.js';
 
 // ---------------------------------------------------------------- perm
 
@@ -74,13 +75,32 @@ function editsFor(
   return labels.map((label) => ({ op, association: elementFor(target, label)! }));
 }
 
+export type PermissionChange = {
+  recordId: string;
+  target: PermissionTarget;
+  before: Bits;
+  after: Bits;
+  changed: boolean;
+};
+
+function permissionResult(
+  recordId: string,
+  target: PermissionTarget,
+  before: Bits,
+  after: Bits,
+  text: string,
+): CommandResult<PermissionChange> {
+  const changed = before.read !== after.read || before.write !== after.write;
+  return { data: { recordId, target, before, after, changed }, text };
+}
+
 export async function permAdd(
   stack: Stack,
   id: string,
   to: string,
   read: boolean,
   write: boolean,
-): Promise<string> {
+): Promise<CommandResult<PermissionChange>> {
   const target = parsePermissionTarget(to);
   if (target.kind === 'anyone' && write) {
     throw new Error('`anyone` carries read only. Name a DID or a group to grant write.');
@@ -95,9 +115,11 @@ export async function permAdd(
 
   const after = bitsOf(record.permissions, target);
   const who = showPermissionTarget(target);
-  return before.read === after.read && before.write === after.write
-    ? `${id}: ${who} could already ${describeBits(after)} — nothing to do.`
-    : `${id}: ${who} can now ${describeBits(after)}.`;
+  const text =
+    before.read === after.read && before.write === after.write
+      ? `${id}: ${who} could already ${describeBits(after)} — nothing to do.`
+      : `${id}: ${who} can now ${describeBits(after)}.`;
+  return permissionResult(id, target, before, after, text);
 }
 
 export async function permRemove(
@@ -106,7 +128,7 @@ export async function permRemove(
   to: string,
   read: boolean,
   write: boolean,
-): Promise<string> {
+): Promise<CommandResult<PermissionChange>> {
   const target = parsePermissionTarget(to);
   // Naming no bit withdraws the target's access entirely.
   if (!read && !write) {
@@ -123,12 +145,15 @@ export async function permRemove(
 
   const after = bitsOf(record.permissions, target);
   const who = showPermissionTarget(target);
+  let text: string;
   if (before.read === after.read && before.write === after.write) {
-    return `${id}: ${who} had no ${describeBits({ read, write })} to remove — nothing to do.`;
+    text = `${id}: ${who} had no ${describeBits({ read, write })} to remove — nothing to do.`;
+  } else if (after.read || after.write) {
+    text = `${id}: ${who} can now only ${describeBits(after)}.`;
+  } else {
+    text = `${id}: ${who} no longer reaches it.`;
   }
-  return after.read || after.write
-    ? `${id}: ${who} can now only ${describeBits(after)}.`
-    : `${id}: ${who} no longer reaches it.`;
+  return permissionResult(id, target, before, after, text);
 }
 
 /**
@@ -137,11 +162,15 @@ export async function permRemove(
  * grantee may hold onto one line. Targets print in `--to`'s own grammar,
  * unelided, so a row can be pasted straight back into a command.
  */
-export async function permList(stack: Stack, id: string, json: boolean): Promise<string> {
+export async function permList(
+  stack: Stack,
+  id: string,
+): Promise<CommandResult<AuthorityAssociation[]>> {
   const record = await requireLiveRecord(stack, id);
   const permissions = record.permissions ?? [];
-  if (json) return JSON.stringify(permissions, null, 2);
-  if (permissions.length === 0) return `${id} is private — only the stack owner reaches it.`;
+  if (permissions.length === 0) {
+    return { data: permissions, text: `${id} is private — only the stack owner reaches it.` };
+  }
 
   const byTarget = new Map<string, Bits>();
   for (const p of permissions) {
@@ -152,10 +181,11 @@ export async function permList(stack: Stack, id: string, json: boolean): Promise
   }
 
   const whoW = Math.max('TARGET'.length, ...[...byTarget.keys()].map((w) => w.length));
-  return [
+  const text = [
     `${'TARGET'.padEnd(whoW)}  ACCESS`,
     ...[...byTarget].map(([who, bits]) => `${who.padEnd(whoW)}  ${describeBits(bits)}`),
   ].join('\n');
+  return { data: permissions, text };
 }
 
 // ---------------------------------------------------------------- grant
@@ -164,15 +194,24 @@ export async function permList(stack: Stack, id: string, json: boolean): Promise
 const describeGrantee = (grantee: GrantQuery | undefined): string =>
   grantee ? showGrantTarget(grantee) : '—';
 
+export type GrantChange = {
+  baseId: string;
+  grantee: ReturnType<typeof parseGrantTarget>;
+  actions: GrantAction[];
+};
+
 export async function grantAdd(
   stack: Stack,
   baseId: string,
   to: string,
   actions: GrantAction[],
-): Promise<string> {
+): Promise<CommandResult<GrantChange>> {
   const grantee = parseGrantTarget(to);
   await stack.grantType(baseId, { grantee, actions });
-  return `Granted ${describeGrantee(grantee)} [${actions.join(', ')}] on ${baseId}.`;
+  return {
+    data: { baseId, grantee, actions },
+    text: `Granted ${describeGrantee(grantee)} [${actions.join(', ')}] on ${baseId}.`,
+  };
 }
 
 export async function grantRemove(
@@ -180,16 +219,26 @@ export async function grantRemove(
   baseId: string,
   to: string,
   actions: GrantAction[],
-): Promise<string> {
+): Promise<CommandResult<GrantChange & { revoked: number }>> {
   const grantee = parseGrantTarget(to);
   const withdrawn = await stack.revokeType(baseId, { grantee, actions });
   const what = `${describeGrantee(grantee)} [${actions.join(', ')}] on ${baseId}`;
-  return withdrawn.length === 0
-    ? `No grant matched ${what} — nothing to revoke.`
-    : `Revoked ${withdrawn.length} grant(s): ${what}.`;
+  return {
+    data: { baseId, grantee, actions, revoked: withdrawn.length },
+    text:
+      withdrawn.length === 0
+        ? `No grant matched ${what} — nothing to revoke.`
+        : `Revoked ${withdrawn.length} grant(s): ${what}.`,
+  };
 }
 
-export async function grantList(stack: Stack, baseId?: string, to?: string): Promise<string> {
+export type ListedGrant = { baseId: string; grantee?: GrantQuery; actions: GrantAction[] };
+
+export async function grantList(
+  stack: Stack,
+  baseId?: string,
+  to?: string,
+): Promise<CommandResult<ListedGrant[]>> {
   // This filter is the CLI's own, and a versioned id would match nothing without saying why.
   if (baseId?.includes('@')) {
     throw new Error(`--type takes a base id (no @version), not "${baseId}".`);
@@ -198,7 +247,7 @@ export async function grantList(stack: Stack, baseId?: string, to?: string): Pro
   const all = await stack.listTypeGrants(query);
   const rows = all.map((r) => r.content).filter((g) => !baseId || g.baseId === baseId);
 
-  if (rows.length === 0) return 'No grants.';
+  if (rows.length === 0) return { data: rows, text: 'No grants.' };
 
   const typeW = Math.max(4, ...rows.map((g) => g.baseId.length));
   const targetW = Math.max('TARGET'.length, ...rows.map((g) => describeGrantee(g.grantee).length));
@@ -206,5 +255,6 @@ export async function grantList(stack: Stack, baseId?: string, to?: string): Pro
     (g) =>
       `${g.baseId.padEnd(typeW)}  ${describeGrantee(g.grantee).padEnd(targetW)}  ${g.actions.join(', ')}`,
   );
-  return [`${'TYPE'.padEnd(typeW)}  ${'TARGET'.padEnd(targetW)}  ACTIONS`, ...lines].join('\n');
+  const header = `${'TYPE'.padEnd(typeW)}  ${'TARGET'.padEnd(targetW)}  ACTIONS`;
+  return { data: rows, text: [header, ...lines].join('\n') };
 }

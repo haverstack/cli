@@ -2,7 +2,7 @@
  * The editing loop: `hstack new | edit | status | commit | discard`.
  *
  * `new`/`edit` materialise a working directory and return where it is —
- * launching the editor is the CLI layer's job (src/cli.ts), so this stays
+ * launching the editor is the CLI layer's job (src/program/edit.ts), so this stays
  * testable without spawning a process. `commit` parses the file, writes what
  * changed back under `ifVersion`, and releases the lock.
  * See docs/design.md § The editing model.
@@ -20,7 +20,7 @@ import {
 import { scaffoldRecord } from '../record/scaffold.js';
 import { parseRecord, RecordParseError } from '../record/parse.js';
 import { attachmentFilenames, downloadEmbeds, reconcileAttachments } from '../edit/attachments.js';
-import { deepEqual, iso } from '../util.js';
+import { deepEqual, iso, type CommandResult } from '../util.js';
 import { requireLiveRecord } from '../lookup.js';
 import {
   acquireEdit,
@@ -30,6 +30,7 @@ import {
   resolveEdit,
   writeEditFile,
   type LockData,
+  type OpenEdit,
 } from '../edit/lock.js';
 
 // ---------------------------------------------------------------- new / edit
@@ -48,7 +49,7 @@ export async function newRecord(
   stackLabel: string,
   typeId: string,
   opts: NewOptions,
-): Promise<StartResult> {
+): Promise<CommandResult<StartResult>> {
   const type = await stack.getType(typeId);
   if (!type) throw new Error(`No type "${typeId}". Register it with \`hstack types define\`.`);
 
@@ -65,14 +66,14 @@ export async function newRecord(
     lock(recordId, typeId, 'new', bodyField, stackLabel),
     text,
   );
-  return { recordId, dir, file: `${dir}/record.md`, warnings: [] };
+  return started({ recordId, dir, file: `${dir}/record.md`, warnings: [] });
 }
 
 export async function editRecord(
   stack: Stack,
   stackLabel: string,
   recordId: string,
-): Promise<StartResult> {
+): Promise<CommandResult<StartResult>> {
   const record = await requireLiveRecord(stack, recordId);
   const type = await stack.getType(record.typeId);
   const bodyField = bodyFieldOf(type);
@@ -84,14 +85,22 @@ export async function editRecord(
 
   const dir = await acquireEdit(stackLabel, data, text);
   const warnings = await downloadEmbeds(stack, recordId, dir);
-  return { recordId, dir, file: `${dir}/record.md`, warnings };
+  return started({ recordId, dir, file: `${dir}/record.md`, warnings });
+}
+
+/** The text is for a caller that opens no editor of its own. */
+function started(data: StartResult): CommandResult<StartResult> {
+  return {
+    data,
+    text: `Editing ${data.recordId}. Run \`hstack commit\` when done.\n  ${data.file}`,
+  };
 }
 
 // ---------------------------------------------------------------- status
 
-export async function editStatus(stackLabel: string): Promise<string> {
+export async function editStatus(stackLabel: string): Promise<CommandResult<OpenEdit[]>> {
   const edits = await listEdits(stackLabel);
-  if (edits.length === 0) return 'No edits in progress.';
+  if (edits.length === 0) return { data: edits, text: 'No edits in progress.' };
 
   const idW = Math.max(6, ...edits.map((e) => e.recordId.length));
   const typeW = Math.max(4, ...edits.map((e) => e.data.typeId.length));
@@ -99,27 +108,48 @@ export async function editStatus(stackLabel: string): Promise<string> {
     const state = e.stale ? `stale — ${e.staleReason}` : 'open';
     return `${e.recordId.padEnd(idW)}  ${e.data.typeId.padEnd(typeW)}  ${e.data.mode.padEnd(4)}  ${age(e.data.startedAt)}  ${state}`;
   });
-  return [`${'RECORD'.padEnd(idW)}  ${'TYPE'.padEnd(typeW)}  MODE  AGE   STATE`, ...rows].join(
-    '\n',
-  );
+  const header = `${'RECORD'.padEnd(idW)}  ${'TYPE'.padEnd(typeW)}  MODE  AGE   STATE`;
+  return { data: edits, text: [header, ...rows].join('\n') };
 }
 
 // ---------------------------------------------------------------- commit
 
 export type CommitOptions = { force?: boolean };
-export type CommitOutcome = {
-  ok: boolean;
-  message: string;
-  /** Set when the file was rejected and rewritten with notes — reopen the editor here. */
-  reopen?: string;
-};
+export type CommitData =
+  | {
+      status: 'created';
+      recordId: string;
+      typeId: string;
+      version: number;
+      tags: string[];
+      attached: string[];
+      warnings: string[];
+    }
+  | {
+      status: 'committed';
+      recordId: string;
+      version: number;
+      /** The merge patch written to the content; empty when none was. */
+      patch: Record<string, unknown>;
+      /** Present only when the record moved; `null` is to the root. */
+      parentId?: string | null;
+      tagsAdded: string[];
+      tagsRemoved: string[];
+      attached: string[];
+      detached: string[];
+      warnings: string[];
+    }
+  /** The file did not parse; it was rewritten with notes, in `dir`. */
+  | { status: 'rejected'; recordId: string; dir: string; issues: RecordParseError['issues'] }
+  | { status: 'conflict'; recordId: string; baseVersion?: number; actualVersion?: number }
+  | { status: 'refused'; recordId: string; code: string };
 
 export async function commitEdit(
   stack: Stack,
   stackLabel: string,
   recordId: string | undefined,
   opts: CommitOptions,
-): Promise<CommitOutcome> {
+): Promise<CommandResult<CommitData>> {
   const edit = await resolveEdit(stackLabel, recordId);
   const { data, dir } = edit;
   const type = await stack.getType(data.typeId);
@@ -138,51 +168,69 @@ export async function commitEdit(
     if (!(err instanceof RecordParseError)) throw err;
     await writeEditFile(dir, notesBanner(err) + text);
     return {
-      ok: false,
-      reopen: dir,
-      message: `${err.message}\n\nFix ${dir}/record.md and run \`hstack commit\` again.`,
+      failed: true,
+      data: { status: 'rejected', recordId: data.recordId, dir, issues: err.issues },
+      text: `${err.message}\n\nFix ${dir}/record.md and run \`hstack commit\` again.`,
     };
   }
 
   try {
     if (data.mode === 'new') {
+      const tags = [...new Set(parsed.tags)];
       const record = await stack.create(data.typeId, parsed.content, {
         id: parsed.id ?? data.recordId,
         parentId: parsed.parentId ?? undefined,
-        associations: [...new Set(parsed.tags)].map((label) => ({ kind: 'tag', label })),
+        associations: tags.map((label) => ({ kind: 'tag', label })),
       });
       // Attaching is a no-bump write, so create()'s version is the one the
       // record ends on.
-      const warnings = await reconcileAttachments(stack, record.id, dir);
+      const { attached, warnings } = await reconcileAttachments(stack, record.id, dir);
       await releaseEdit(dir);
       return {
-        ok: true,
-        message: withWarnings(
-          `Created ${record.id} (${data.typeId}), v${record.version}.`,
+        data: {
+          status: 'created',
+          recordId: record.id,
+          typeId: data.typeId,
+          version: record.version,
+          tags,
+          attached,
           warnings,
-        ),
+        },
+        text: withWarnings(`Created ${record.id} (${data.typeId}), v${record.version}.`, warnings),
       };
     }
 
     const record = await requireLiveRecord(stack, data.recordId);
     const patch = buildPatch(record.content, parsed.content, data.bodyField);
     const tagEdits = diffTags(record, parsed.tags);
+    const moved = parsed.parentId !== (record.parentId ?? null);
     const fence = { ifVersion: opts.force ? undefined : data.baseVersion };
 
     // The writes that leave the version alone go first: a failure part-way
     // leaves `baseVersion` current, so running `commit` again is safe.
-    if (parsed.parentId !== (record.parentId ?? null)) {
-      await stack.setParent(record.id, parsed.parentId, fence);
-    }
+    if (moved) await stack.setParent(record.id, parsed.parentId, fence);
     if (tagEdits.length > 0) await stack.editAssociations(record.id, tagEdits, fence);
     const written =
       Object.keys(patch).length > 0 ? await stack.patchContent(record.id, patch, fence) : record;
 
-    const warnings = await reconcileAttachments(stack, record.id, dir);
+    const { attached, detached, warnings } = await reconcileAttachments(stack, record.id, dir);
     await releaseEdit(dir);
+    const tagged = (op: AssociationEdit['op']) =>
+      tagEdits.flatMap((e) => (e.op === op ? [e.association.label] : []));
     return {
-      ok: true,
-      message: withWarnings(`Committed ${record.id}, v${written.version}.`, warnings),
+      data: {
+        status: 'committed',
+        recordId: record.id,
+        version: written.version,
+        patch,
+        ...(moved && { parentId: parsed.parentId }),
+        tagsAdded: tagged('add'),
+        tagsRemoved: tagged('remove'),
+        attached,
+        detached,
+        warnings,
+      },
+      text: withWarnings(`Committed ${record.id}, v${written.version}.`, warnings),
     };
   } catch (err) {
     // Match on the stable `code` rather than `instanceof`: a linked dev
@@ -190,11 +238,17 @@ export async function commitEdit(
     // then fail an identity check against this package's classes.
     const code = stackErrorCode(err);
     if (code === 'version_conflict') {
-      const v = err as { actualVersion?: number };
+      const { actualVersion } = err as { actualVersion?: number };
       return {
-        ok: false,
-        message:
-          `Conflict: "${data.recordId}" moved to v${v.actualVersion} while you were editing ` +
+        failed: true,
+        data: {
+          status: 'conflict',
+          recordId: data.recordId,
+          baseVersion: data.baseVersion,
+          actualVersion,
+        },
+        text:
+          `Conflict: "${data.recordId}" moved to v${actualVersion} while you were editing ` +
           `(you started from v${data.baseVersion}).\nReview with \`hstack show ${data.recordId} --history\`, ` +
           `then re-\`hstack edit\` or \`hstack commit --force\`. Your working copy is kept.`,
       };
@@ -205,8 +259,9 @@ export async function commitEdit(
     // nothing.
     if (code) {
       return {
-        ok: false,
-        message: `${(err as Error).message}\nYour working copy is kept at ${dir}.`,
+        failed: true,
+        data: { status: 'refused', recordId: data.recordId, code },
+        text: `${(err as Error).message}\nYour working copy is kept at ${dir}.`,
       };
     }
     throw err;
@@ -224,19 +279,24 @@ function withWarnings(base: string, warnings: string[]): string {
 
 // ---------------------------------------------------------------- discard
 
+export type Discarded = { discarded: string[] };
+
 export async function discardEdit(
   stackLabel: string,
   recordId: string | undefined,
   opts: { stale?: boolean },
-): Promise<string> {
+): Promise<CommandResult<Discarded>> {
   if (opts.stale) {
     const stale = (await listEdits(stackLabel)).filter((e) => e.stale);
     for (const e of stale) await releaseEdit(e.dir);
-    return stale.length ? `Discarded ${stale.length} stale edit(s).` : 'No stale edits.';
+    return {
+      data: { discarded: stale.map((e) => e.recordId) },
+      text: stale.length ? `Discarded ${stale.length} stale edit(s).` : 'No stale edits.',
+    };
   }
   const edit = await resolveEdit(stackLabel, recordId);
   await releaseEdit(edit.dir);
-  return `Discarded the edit for ${edit.recordId}.`;
+  return { data: { discarded: [edit.recordId] }, text: `Discarded the edit for ${edit.recordId}.` };
 }
 
 // ---------------------------------------------------------------- helpers

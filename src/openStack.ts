@@ -14,6 +14,7 @@ import type { DidCredential } from '@haverstack/core/wire';
 import { LocalAdapter } from '@haverstack/adapter-local';
 import { APIAdapter } from '@haverstack/adapter-api';
 import { loadConfig, type Profile } from './config.js';
+import { environment } from './environment.js';
 import { loadSigner } from './keys.js';
 
 export type StackMode = 'unscoped' | 'owner' | 'grantee';
@@ -49,7 +50,7 @@ export type OpenStackOptions = {
 };
 
 async function openLocal(path: string): Promise<OpenedStack> {
-  const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const abs = isAbsolute(path) ? path : resolve(environment().cwd, path);
   const adapter = await LocalAdapter.open({ path: abs });
   const stack = await Stack.open(adapter);
   return { stack, target: abs, mode: 'unscoped', close: () => stack.close() };
@@ -78,7 +79,7 @@ async function openServer(url: string, label: string, profile?: Profile): Promis
 
 export async function openStack(opts: OpenStackOptions = {}): Promise<OpenedStack> {
   const config = await loadConfig();
-  const target = opts.target ?? process.env.HAVERSTACK_STACK ?? config.default;
+  const target = opts.target ?? environment().env.HAVERSTACK_STACK ?? config.default;
 
   if (!target) {
     throw new Error(

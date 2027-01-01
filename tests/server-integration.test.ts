@@ -117,12 +117,12 @@ describe('server-path integration', () => {
       // Read succeeds — read-any was granted.
       expect(await opened.stack.get(record.id)).not.toBeNull();
 
-      const started = await editRecord(opened.stack, 'grantee', record.id);
+      const { data: started } = await editRecord(opened.stack, 'grantee', record.id);
       await changeTitle(started.dir, 'changed-by-grantee');
 
       const outcome = await commitEdit(opened.stack, 'grantee', record.id, {});
-      expect(outcome.ok).toBe(false);
-      expect(outcome.message).toMatch(/requires update-own or update-any/);
+      expect(outcome.failed).toBe(true);
+      expect(outcome.text).toMatch(/requires update-own or update-any/);
       // Refused, not silently applied: the record is exactly as it was.
       expect((await server.ctx.stack.get(record.id))?.content.title).toBe('orig');
     } finally {
@@ -157,7 +157,7 @@ describe('server-path integration', () => {
 
     const opened = await openAsGrantee();
     try {
-      const started = await editRecord(opened.stack, 'grantee', record.id);
+      const { data: started } = await editRecord(opened.stack, 'grantee', record.id);
       await changeTitle(started.dir, 'changed-by-grantee');
 
       // The record moves on before the grantee commits — same story as the
@@ -165,12 +165,12 @@ describe('server-path integration', () => {
       await server.ctx.stack.patchContent(record.id, { text: 'v2 from elsewhere' });
 
       const outcome = await commitEdit(opened.stack, 'grantee', record.id, {});
-      expect(outcome.ok).toBe(false);
-      expect(outcome.message).toMatch(/Conflict:.*moved to v2/);
+      expect(outcome.failed).toBe(true);
+      expect(outcome.text).toMatch(/Conflict:.*moved to v2/);
       expect(await readEditFile(started.dir)).toContain('changed-by-grantee');
 
       const forced = await commitEdit(opened.stack, 'grantee', record.id, { force: true });
-      expect(forced.ok).toBe(true);
+      expect(forced.failed).toBeFalsy();
       expect((await server.ctx.stack.get(record.id))?.content.title).toBe('changed-by-grantee');
     } finally {
       await discardEdit('grantee', record.id, {}).catch(() => {});
@@ -198,16 +198,16 @@ describe('the commands as the owner, over the wire', () => {
 
   it('creates and edits a record, moving, retagging and patching it', async () => {
     const parent = await server.ctx.stack.create(TYPE_ID, { text: 'folder' });
-    const started = await newRecord(opened.stack, 'owner', TYPE_ID, {});
+    const { data: started } = await newRecord(opened.stack, 'owner', TYPE_ID, {});
     await writeEditFile(
       started.dir,
       `---\nid: ${started.recordId}\ntype: ${TYPE_ID}\ntags: [first]\ntitle: New\n---\nBody.\n`,
     );
     await writeFile(join(started.dir, 'doc.txt'), 'attached');
     const created = await commitEdit(opened.stack, 'owner', started.recordId, {});
-    expect(created.message).toBe(`Created ${started.recordId} (${TYPE_ID}), v1.`);
+    expect(created.text).toBe(`Created ${started.recordId} (${TYPE_ID}), v1.`);
 
-    const editing = await editRecord(opened.stack, 'owner', started.recordId);
+    const { data: editing } = await editRecord(opened.stack, 'owner', started.recordId);
     expect(editing.warnings).toEqual([]);
     expect(await readFile(join(editing.dir, 'doc.txt'), 'utf8')).toBe('attached');
     await writeEditFile(
@@ -218,13 +218,13 @@ describe('the commands as the owner, over the wire', () => {
         .replace('title: New', 'title: Edited'),
     );
     const committed = await commitEdit(opened.stack, 'owner', started.recordId, {});
-    expect(committed.message).toBe(`Committed ${started.recordId}, v2.`);
+    expect(committed.text).toBe(`Committed ${started.recordId}, v2.`);
 
     const record = (await onServer(started.recordId))!;
     expect(record.parentId).toBe(parent.id);
     expect(record.content).toEqual({ title: 'Edited', text: 'Body.' });
     expect(record.associations?.map((a) => a.label).sort()).toEqual(['embed', 'second']);
-    expect(await recordVersions(opened.stack, record.id, false)).toMatch(/current: v2/);
+    expect((await recordVersions(opened.stack, record.id)).text).toMatch(/current: v2/);
   });
 
   it('tags, links, shares and grants', async () => {
@@ -246,8 +246,8 @@ describe('the commands as the owner, over the wire', () => {
       /baseId/,
     );
     await grantAdd(opened.stack, BASE_ID, 'authenticated', ['create']);
-    expect(await grantList(opened.stack, BASE_ID)).toMatch(/authenticated\s+create/);
-    expect(await grantRemove(opened.stack, BASE_ID, 'authenticated', ['create'])).toMatch(
+    expect((await grantList(opened.stack, BASE_ID)).text).toMatch(/authenticated\s+create/);
+    expect((await grantRemove(opened.stack, BASE_ID, 'authenticated', ['create'])).text).toMatch(
       /Revoked 1/,
     );
   });
@@ -256,12 +256,12 @@ describe('the commands as the owner, over the wire', () => {
     const { id } = await server.ctx.stack.create(TYPE_ID, { title: 'T', text: 'b' });
 
     await removeRecord(opened.stack, id, false);
-    expect(await showRecord(opened.stack, id, {})).toContain('deletedAt:');
+    expect((await showRecord(opened.stack, id, {})).text).toContain('deletedAt:');
     await expect(tagAdd(opened.stack, id, 'x')).rejects.toThrow(/is deleted.*hstack restore/);
     await expect(editRecord(opened.stack, 'owner', id)).rejects.toThrow(/hstack restore/);
-    expect(await restoreRecord(opened.stack, id)).toMatch(/Restored/);
+    expect((await restoreRecord(opened.stack, id)).text).toMatch(/Restored/);
     expect(await onServer(id)).not.toBeNull();
 
-    expect(await removeRecord(opened.stack, id, true)).toMatch(/Purged/);
+    expect((await removeRecord(opened.stack, id, true)).text).toMatch(/Purged/);
   });
 });

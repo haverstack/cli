@@ -28,7 +28,7 @@ beforeEach(async () => {
 describe('permAdd', () => {
   it('adds an `anyone` element, idempotently', async () => {
     await permAdd(stack, id, 'anyone', false, false);
-    const second = await permAdd(stack, id, 'anyone', false, false);
+    const second = (await permAdd(stack, id, 'anyone', false, false)).text;
     expect(await perms()).toEqual([{ kind: 'anyone', label: 'read' }]);
     expect(second).toMatch(/nothing to do/);
   });
@@ -110,7 +110,7 @@ describe('permAdd', () => {
 describe('permRemove', () => {
   it('drops the `anyone` element', async () => {
     await permAdd(stack, id, 'anyone', false, false);
-    const msg = await permRemove(stack, id, 'anyone', false, false);
+    const msg = (await permRemove(stack, id, 'anyone', false, false)).text;
     expect(msg).toMatch(/no longer reaches it/);
     expect(await perms()).toEqual([]);
   });
@@ -135,7 +135,7 @@ describe('permRemove', () => {
   });
 
   it('is a no-op message when there is nothing to remove', async () => {
-    const msg = await permRemove(stack, id, 'did:key:zNobody', false, false);
+    const msg = (await permRemove(stack, id, 'did:key:zNobody', false, false)).text;
     expect(msg).toMatch(/nothing to do/);
   });
 });
@@ -167,42 +167,79 @@ describe('one editAccess call per command', () => {
   });
 });
 
-describe('permList', () => {
-  it('says so when a record is private', async () => {
-    expect(await permList(stack, id, false)).toMatch(/private/);
+describe('what an access change reports', () => {
+  it('names the bits a target held before and after', async () => {
+    const target = { kind: 'entity', entityId: 'did:key:z1' };
+    const none = { read: false, write: false };
+    const both = { read: true, write: true };
+
+    expect((await permAdd(stack, id, 'did:key:z1', true, true)).data).toEqual({
+      recordId: id,
+      target,
+      before: none,
+      after: both,
+      changed: true,
+    });
+    expect((await permRemove(stack, id, 'did:key:z1', false, false)).data).toEqual({
+      recordId: id,
+      target,
+      before: both,
+      after: none,
+      changed: true,
+    });
   });
 
-  it('lists a grantee per line, and round-trips as JSON', async () => {
+  it('names the grant added, and counts the grants withdrawn', async () => {
+    const grant = {
+      baseId: 'com.example/note',
+      grantee: { kind: 'authenticated' },
+      actions: ['create'],
+    };
+    const added = await grantAdd(stack, grant.baseId, 'authenticated', ['create']);
+    expect(added.data).toEqual(grant);
+    expect((await grantList(stack)).data).toMatchObject([grant]);
+
+    const removed = await grantRemove(stack, grant.baseId, 'authenticated', ['create']);
+    expect(removed.data).toEqual({ ...grant, revoked: 1 });
+  });
+});
+
+describe('permList', () => {
+  it('says so when a record is private', async () => {
+    expect((await permList(stack, id)).text).toMatch(/private/);
+  });
+
+  it('lists a grantee per line, with the stored elements as data', async () => {
     await permAdd(stack, id, 'did:key:z1', true, true);
     await permAdd(stack, id, 'anyone', false, false);
-    const listing = await permList(stack, id, false);
+    const listing = (await permList(stack, id)).text;
     expect(listing).toMatch(/TARGET\s+ACCESS/);
     expect(listing).toMatch(/anyone\s+read/);
-    expect(JSON.parse(await permList(stack, id, true))).toHaveLength(3);
+    expect((await permList(stack, id)).data).toEqual(await perms());
   });
 });
 
 describe('grantAdd / grantRemove / grantList', () => {
   it('grants and lists a create+read-own bundle for an entity', async () => {
     await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create', 'read-own']);
-    const listing = await grantList(stack);
+    const listing = (await grantList(stack)).text;
     expect(listing).toMatch(/com\.example\/note/);
     expect(listing).toMatch(/create, read-own/);
   });
 
   it('supports an authenticated (default) grant', async () => {
     await grantAdd(stack, 'com.example/note', 'authenticated', ['create']);
-    expect(await grantList(stack)).toMatch(/authenticated/);
+    expect((await grantList(stack)).text).toMatch(/authenticated/);
   });
 
   it('names one role on a group grant, and keeps member and admin apart', async () => {
     await grantAdd(stack, 'com.example/note', 'group:g1/member', ['create']);
     await grantAdd(stack, 'com.example/note', 'group:g1/admin', ['read-any']);
-    expect(await grantList(stack, undefined, 'group:g1/admin')).toMatch(
+    expect((await grantList(stack, undefined, 'group:g1/admin')).text).toMatch(
       /group:g1\/admin\s+read-any/,
     );
     // `group:<id>/any` is the listing-only widening.
-    expect((await grantList(stack, undefined, 'group:g1/any')).split('\n')).toHaveLength(3);
+    expect((await grantList(stack, undefined, 'group:g1/any')).text.split('\n')).toHaveLength(3);
   });
 
   it('requires a role alongside a group when granting', async () => {
@@ -225,20 +262,20 @@ describe('grantAdd / grantRemove / grantList', () => {
       schema: { title: { kind: 'string' } },
     });
     await grantAdd(stack, 'com.example/task', 'did:key:zApp', ['create']);
-    const listing = await grantList(stack, 'com.example/task');
+    const listing = (await grantList(stack, 'com.example/task')).text;
     expect(listing).toContain('com.example/task');
     expect(listing).not.toContain('com.example/note');
   });
 
   it('revokes what it granted, and reports how many it withdrew', async () => {
     await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create']);
-    const msg = await grantRemove(stack, 'com.example/note', 'did:key:zApp', ['create']);
+    const msg = (await grantRemove(stack, 'com.example/note', 'did:key:zApp', ['create'])).text;
     expect(msg).toMatch(/Revoked 1 grant/);
-    expect(await grantList(stack)).toBe('No grants.');
+    expect((await grantList(stack)).text).toBe('No grants.');
   });
 
   it('says so when a revoke matches nothing', async () => {
-    const msg = await grantRemove(stack, 'com.example/note', 'did:key:zNobody', ['create']);
+    const msg = (await grantRemove(stack, 'com.example/note', 'did:key:zNobody', ['create'])).text;
     expect(msg).toMatch(/nothing to revoke/);
   });
 
@@ -264,7 +301,7 @@ describe('grantAdd / grantRemove / grantList', () => {
     await expect(
       grantRemove(stack, 'com.example/note@1', 'authenticated', ['create']),
     ).rejects.toThrow(/baseId/);
-    expect(await grantList(stack)).toBe('No grants.');
+    expect((await grantList(stack)).text).toBe('No grants.');
   });
 
   it('refuses a versioned --type rather than listing nothing', async () => {
@@ -273,10 +310,10 @@ describe('grantAdd / grantRemove / grantList', () => {
 
   it('adds, lists and removes a grant on a base id', async () => {
     await grantAdd(stack, 'com.example/note', 'did:key:zApp', ['create']);
-    expect(await grantList(stack, 'com.example/note')).toMatch(
+    expect((await grantList(stack, 'com.example/note')).text).toMatch(
       /com\.example\/note\s+did:key:zApp\s+create/,
     );
     await grantRemove(stack, 'com.example/note', 'did:key:zApp', ['create']);
-    expect(await grantList(stack, 'com.example/note')).toBe('No grants.');
+    expect((await grantList(stack, 'com.example/note')).text).toBe('No grants.');
   });
 });

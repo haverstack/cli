@@ -91,28 +91,31 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
 
   it('creates, edits, links, soft-deletes, and restores one record', async () => {
     // new
-    const started = await newRecord(stack, LABEL, NOTE_ID, {});
+    const { data: started } = await newRecord(stack, LABEL, NOTE_ID, {});
     await writeEditFile(
       started.dir,
       `---\nid: ${started.recordId}\ntype: ${NOTE_ID}\ntitle: First draft\n---\nHello.\n`,
     );
     const created = await commitEdit(stack, LABEL, started.recordId, {});
-    expect(created).toEqual({ ok: true, message: expect.stringContaining('Created') });
+    expect(created.failed).toBeFalsy();
+    expect(created.text).toContain('Created');
     expect((await stack.get(started.recordId))?.content.title).toBe('First draft');
 
     // edit
-    const editing = await editRecord(stack, LABEL, started.recordId);
+    const { data: editing } = await editRecord(stack, LABEL, started.recordId);
     await writeEditFile(
       editing.dir,
       (await readEditFile(editing.dir)).replace('title: First draft', 'title: Revised'),
     );
     const edited = await commitEdit(stack, LABEL, started.recordId, {});
-    expect(edited).toEqual({ ok: true, message: expect.stringContaining('Committed') });
+    expect(edited.failed).toBeFalsy();
+    expect(edited.text).toContain('Committed');
     expect((await stack.get(started.recordId))?.content.title).toBe('Revised');
 
     // link — to a second record, created directly (not the thing under test here)
     const folder = await stack.create(FOLDER_ID, { name: 'Inbox' });
-    const linkMsg = await linkAdd(stack, started.recordId, 'files-in', `record:${folder.id}`);
+    const linkMsg = (await linkAdd(stack, started.recordId, 'files-in', `record:${folder.id}`))
+      .text;
     expect(linkMsg).toMatch(/files-in/);
     const linked = (await stack.get(started.recordId))!;
     expect(linked.associations).toContainEqual(
@@ -120,15 +123,15 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
     );
 
     // rm (soft) — excluded from a default listing, but still fetchable on request
-    const rmMsg = await removeRecord(stack, started.recordId, false);
+    const rmMsg = (await removeRecord(stack, started.recordId, false)).text;
     expect(rmMsg).toMatch(/Deleted/);
     expect(await stack.get(started.recordId)).toBeNull();
     expect((await stack.get(started.recordId, { includeDeleted: true }))?.deletedAt).toBeDefined();
-    const afterDelete = await listRecords(stack, { typeId: NOTE_ID, json: true });
-    expect(JSON.parse(afterDelete)).toHaveLength(0);
+    const afterDelete = (await listRecords(stack, { typeId: NOTE_ID })).data;
+    expect(afterDelete).toHaveLength(0);
 
     // restore — back to normal, listed again, content and links intact
-    const restoreMsg = await restoreRecord(stack, started.recordId);
+    const restoreMsg = (await restoreRecord(stack, started.recordId)).text;
     expect(restoreMsg).toMatch(/Restored/);
     const restored = (await stack.get(started.recordId))!;
     expect(restored.deletedAt).toBeUndefined();
@@ -136,11 +139,11 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
     expect(restored.associations).toContainEqual(
       expect.objectContaining({ kind: 'relationship', label: 'files-in' }),
     );
-    const afterRestore = await listRecords(stack, { typeId: NOTE_ID, json: true });
-    expect(JSON.parse(afterRestore)).toHaveLength(1);
+    const afterRestore = (await listRecords(stack, { typeId: NOTE_ID })).data;
+    expect(afterRestore).toHaveLength(1);
 
     // show renders cleanly at every stage this test left the record in
-    expect(await showRecord(stack, started.recordId, {})).toContain('Revised');
+    expect((await showRecord(stack, started.recordId, {})).text).toContain('Revised');
   });
 
   it('reads, removes and restores a soft-deleted record, and refuses to change it', async () => {
@@ -148,10 +151,10 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
     await stack.patchContent(id, { title: 'Gone v2' });
     await removeRecord(stack, id, false);
 
-    expect(await showRecord(stack, id, {})).toContain('deletedAt:');
-    expect(await showRecord(stack, id, { history: true })).toContain('Versions');
-    expect(await recordVersions(stack, id, false)).toMatch(/current: v/);
-    expect(await removeRecord(stack, id, false)).toMatch(/already deleted/);
+    expect((await showRecord(stack, id, {})).text).toContain('deletedAt:');
+    expect((await showRecord(stack, id, { history: true })).text).toContain('Versions');
+    expect((await recordVersions(stack, id)).text).toMatch(/current: v/);
+    expect((await removeRecord(stack, id, false)).text).toMatch(/already deleted/);
 
     const refused = [
       () => tagAdd(stack, id, 'x'),
@@ -160,7 +163,7 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
       () => linkRemove(stack, id, 'x', 'did:key:zA'),
       () => permAdd(stack, id, 'anyone', true, false),
       () => permRemove(stack, id, 'anyone', false, false),
-      () => permList(stack, id, false),
+      () => permList(stack, id),
       () => attachAdd(stack, id, 'x', 'unread.txt'),
       () => attachRemove(stack, id, 'x', 'f'.repeat(64)),
       () => editRecord(stack, LABEL, id),
@@ -169,13 +172,13 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
       await expect(run()).rejects.toThrow(`is deleted. Run \`hstack restore ${id}\``);
     }
 
-    expect(await restoreRecord(stack, id)).toMatch(/Restored/);
+    expect((await restoreRecord(stack, id)).text).toMatch(/Restored/);
     expect((await stack.get(id))?.content.title).toBe('Gone v2');
   });
 
   it('keeps the working copy when the record was deleted mid-edit', async () => {
     const { id } = await stack.create(NOTE_ID, { title: 'Going', text: 'body' });
-    const editing = await editRecord(stack, LABEL, id);
+    const { data: editing } = await editRecord(stack, LABEL, id);
     await removeRecord(stack, id, false);
 
     await expect(commitEdit(stack, LABEL, id, {})).rejects.toThrow(`hstack restore ${id}`);
@@ -186,7 +189,7 @@ describe.each(backends)('full lifecycle — $name', ({ make }) => {
     const { id } = await stack.create(NOTE_ID, { text: 'body' });
     await removeRecord(stack, id, false);
 
-    expect(await removeRecord(stack, id, true)).toMatch(/Purged/);
+    expect((await removeRecord(stack, id, true)).text).toMatch(/Purged/);
     await expect(showRecord(stack, id, {})).rejects.toThrow(/No record/);
   });
 });
