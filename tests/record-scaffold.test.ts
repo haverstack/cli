@@ -81,4 +81,29 @@ describe('scaffoldRecord', () => {
     expect(text).toMatch(/^meta: \{\}.*# required — object<open>$/m);
     expect(text).toMatch(/^# raw: \[\].*# optional — array<open>$/m);
   });
+
+  it('lists an enum field’s allowed values, inside objects and arrays too', () => {
+    const state = { kind: 'enum' as const, values: ['open', 'done'] };
+    const text = scaffoldRecord(
+      type({
+        state: { ...state, required: true },
+        meta: { kind: 'object', properties: { state } },
+        history: { kind: 'array', items: state },
+        tasks: {
+          kind: 'array',
+          items: {
+            kind: 'object',
+            properties: { state, past: { kind: 'array', items: state } },
+          },
+        },
+      }),
+    );
+    expect(text).toMatch(/^state: .*# required — enum<"open" \| "done">$/m);
+    expect(text).toMatch(/^ {2}# state: .*# optional — enum<"open" \| "done">$/m);
+    expect(text).toMatch(/^# history: \[\] .*# optional — array<enum<"open" \| "done">>$/m);
+    expect(text).toContain(
+      '# optional — array<object>; tasks[].state: enum<"open" | "done">; ' +
+        'tasks[].past[]: enum<"open" | "done">',
+    );
+  });
 });

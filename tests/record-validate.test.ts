@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TypeSchema } from '@haverstack/core';
+import type { FieldDef, TypeSchema } from '@haverstack/core';
 import { validateAgainstSchema } from '../src/record/validate.js';
 
 const paths = (schema: TypeSchema, content: Record<string, unknown>) =>
@@ -106,7 +106,67 @@ describe('values core would refuse', () => {
     ]);
   });
 
-  it('refuses a number that is not finite', () => {
-    expect(validateAgainstSchema({ n: NaN }, { n: { kind: 'number' } })).toHaveLength(1);
+  it('names the path and allowed values of an enum inside arrays and objects', () => {
+    const schema: TypeSchema = {
+      tasks: {
+        kind: 'array',
+        items: { kind: 'object', properties: { state: { kind: 'enum', values: ['open'] } } },
+      },
+    };
+    expect(paths(schema, { tasks: [{ state: 'shut' }] })).toEqual([
+      'tasks[0].state: expected one of "open", got "shut"',
+    ]);
+  });
+
+  it.each([NaN, Infinity, -Infinity])('refuses %s, declared or inside an open container', (n) => {
+    const schema: TypeSchema = {
+      n: { kind: 'number' },
+      blob: { kind: 'object', open: true },
+      list: { kind: 'array', open: true },
+    };
+    expect(paths(schema, { n, blob: { a: { b: n } }, list: [0, [n]] })).toEqual([
+      `n: expected a finite number, got ${n}`,
+      `blob.a.b: expected a finite number, got ${n}`,
+      `list[1][0]: expected a finite number, got ${n}`,
+    ]);
+  });
+
+  // `levels` lists around a scalar put that scalar `levels` deep.
+  const nest = (levels: number): unknown => (levels === 0 ? 1 : [nest(levels - 1)]);
+
+  it('holds an open container to core’s nesting limit', () => {
+    const schema: TypeSchema = {
+      list: { kind: 'array', open: true },
+      blob: { kind: 'object', open: true },
+    };
+    expect(validateAgainstSchema({ list: nest(32), blob: { a: nest(31) } }, schema)).toEqual([]);
+    expect(paths(schema, { list: nest(33), blob: { a: nest(32) } })).toEqual([
+      `list${'[0]'.repeat(33)}: nested deeper than 32 levels`,
+      `blob.a${'[0]'.repeat(32)}: nested deeper than 32 levels`,
+    ]);
+  });
+
+  it('holds declared containers to the same limit', () => {
+    let def: FieldDef = { kind: 'number' };
+    for (let i = 0; i < 33; i++) def = { kind: 'array', items: def };
+    expect(paths({ deep: def }, { deep: nest(33) })).toEqual([
+      `deep${'[0]'.repeat(33)}: nested deeper than 32 levels`,
+    ]);
+  });
+
+  it('refuses values YAML can express that are not plain JSON', () => {
+    const schema: TypeSchema = {
+      blob: { kind: 'object', open: true },
+      shape: { kind: 'object', properties: {} },
+    };
+    const loop: unknown[] = [];
+    loop.push(loop);
+    const content = { blob: { tags: new Set(['a']), when: new Date(0), loop }, shape: new Set() };
+    expect(paths(schema, content)).toEqual([
+      'blob.tags: expected a JSON value, got Set',
+      'blob.when: expected a JSON value, got Date',
+      'blob.loop[0]: expected a JSON value, got a circular reference',
+      'shape: expected a mapping, got Set',
+    ]);
   });
 });

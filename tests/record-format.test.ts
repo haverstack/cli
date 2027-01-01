@@ -183,3 +183,22 @@ describe('formatSchema', () => {
     expect(out.split('\n')).toHaveLength(2); // no nested lines
   });
 });
+
+describe('enum fields in a schema listing', () => {
+  const state = { kind: 'enum' as const, values: ['open', 'done'] };
+
+  it('labels the field with its allowed values', () => {
+    expect(fieldKindLabel(state)).toBe('enum<"open" | "done">');
+    expect(fieldKindLabel({ kind: 'array', items: state })).toBe('array<enum<"open" | "done">>');
+  });
+
+  it('lists the values of enums nested in objects and arrays', () => {
+    const item = { kind: 'object' as const, properties: { state } };
+    const out = formatSchema({
+      meta: item,
+      tasks: { kind: 'array', items: item },
+      grid: { kind: 'array', items: { kind: 'array', items: item } },
+    });
+    expect(out.match(/^ {2}state {2}enum<"open" \| "done">$/gm)).toHaveLength(3);
+  });
+});

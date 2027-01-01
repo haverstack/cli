@@ -157,10 +157,12 @@ export function summarize(record: StackRecord): string {
   return '—';
 }
 
-/** `string`, `array<string>`, `object`, `array<open>`, … for a schema field. */
+/** `string`, `array<string>`, `enum<"a" | "b">`, `array<open>`, … for a schema field. */
 export function fieldKindLabel(def: FieldDef): string {
   if (def.kind === 'array') return `array<${def.open ? 'open' : fieldKindLabel(def.items)}>`;
   if (def.kind === 'object' && def.open) return 'object<open>';
+  // Quoted, so a value holding a space, `|` or newline stays one value on one line.
+  if (def.kind === 'enum') return `enum<${def.values.map((v) => JSON.stringify(v)).join(' | ')}>`;
   return def.kind;
 }
 
@@ -175,9 +177,10 @@ export function formatSchema(schema: TypeSchema, indent = 0): string {
     const req = def.required ? '  required' : '';
     lines.push(`${pad}${name.padEnd(width)}  ${fieldKindLabel(def)}${req}`);
     // `open: true` leaves the interior undeclared — nothing to recurse into.
-    if (def.kind === 'object' && !def.open) lines.push(formatSchema(def.properties, indent + 1));
-    else if (def.kind === 'array' && !def.open && def.items.kind === 'object' && !def.items.open) {
-      lines.push(formatSchema(def.items.properties, indent + 1));
+    let inner: FieldDef = def;
+    while (inner.kind === 'array' && !inner.open) inner = inner.items;
+    if (inner.kind === 'object' && !inner.open) {
+      lines.push(formatSchema(inner.properties, indent + 1));
     }
   }
   return lines.join('\n');
