@@ -482,6 +482,15 @@ describe('a command line', () => {
     expect(parsed.map((t: { id: string }) => t.id)).toContain(TYPE_ID);
   });
 
+  // Commander gives a --json that follows `types show` to the parent, which
+  // has the same flag, so `show` never sees it. Pinned as it is until the
+  // command surface changes it.
+  it('prints a single type as text even under --json', async () => {
+    const plain = await run('types', 'show', TYPE_ID);
+    expect(await run('types', 'show', TYPE_ID, '--json')).toEqual(plain);
+    expect(() => JSON.parse(plain.stdout)).toThrow();
+  });
+
   it('ends a usage error with exit code 1, before opening anything', async () => {
     const close = vi.spyOn(Stack.prototype, 'close');
 
