@@ -87,16 +87,14 @@ async function readTypeSpec(filePath: string): Promise<TypeSpec> {
     id: spec.id as TypeId,
     name: spec.name,
     schema: spec.schema as TypeSchema,
-    migratesFrom: spec.migratesFrom as TypeId | undefined,
+    ...(spec.migratesFrom !== undefined && { migratesFrom: spec.migratesFrom as TypeId }),
   };
 }
 
 export async function typesDefine(stack: Stack, filePath: string): Promise<string> {
   const spec = await readTypeSpec(filePath);
   const before = await stack.getType(spec.id);
-  const type = await stack.defineType(spec.id, spec.name, spec.schema, {
-    ...(spec.migratesFrom && { migratesFrom: spec.migratesFrom }),
-  });
+  const type = await stack.defineType(spec);
   const hash = type.schemaHash.slice(0, 12);
 
   if (!before) return `Registered ${type.id} (${type.name}), schema ${hash}….`;

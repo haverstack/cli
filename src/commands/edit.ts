@@ -3,12 +3,12 @@
  *
  * `new`/`edit` materialise a working directory and return where it is —
  * launching the editor is the CLI layer's job (src/cli.ts), so this stays
- * testable without spawning a process. `commit` parses the file, writes it
- * back under `ifVersion`, reconciles tags, and releases the lock.
+ * testable without spawning a process. `commit` parses the file, writes what
+ * changed back under `ifVersion`, and releases the lock.
  * See docs/design.md § The editing model.
  */
 
-import type { Stack, StackType } from '@haverstack/core';
+import type { AssociationEdit, Stack, StackRecord, StackType } from '@haverstack/core';
 import { generateId } from '@haverstack/core';
 import { loadConfig, type Config } from '../config.js';
 import {
@@ -20,7 +20,8 @@ import {
 import { scaffoldRecord } from '../record/scaffold.js';
 import { parseRecord, RecordParseError } from '../record/parse.js';
 import { attachmentFilenames, downloadEmbeds, reconcileAttachments } from '../edit/attachments.js';
-import { iso } from '../util.js';
+import { deepEqual, iso } from '../util.js';
+import { requireLiveRecord } from '../lookup.js';
 import {
   acquireEdit,
   listEdits,
@@ -72,11 +73,7 @@ export async function editRecord(
   stackLabel: string,
   recordId: string,
 ): Promise<StartResult> {
-  const record = await stack.get(recordId);
-  if (!record) throw new Error(`No record "${recordId}".`);
-  if (record.deletedAt) {
-    throw new Error(`Record "${recordId}" is deleted. Run \`hstack restore ${recordId}\` first.`);
-  }
+  const record = await requireLiveRecord(stack, recordId);
   const type = await stack.getType(record.typeId);
   const bodyField = bodyFieldOf(type);
   const filenames = await attachmentFilenames(stack, record.associations);
@@ -152,10 +149,10 @@ export async function commitEdit(
       const record = await stack.create(data.typeId, parsed.content, {
         id: parsed.id ?? data.recordId,
         parentId: parsed.parentId ?? undefined,
+        associations: [...new Set(parsed.tags)].map((label) => ({ kind: 'tag', label })),
       });
-      // Tags and attachments are no-bump writes, so create()'s version is
-      // the one the record ends on — nothing to re-read for.
-      for (const label of parsed.tags) await stack.associate(record.id, { kind: 'tag', label });
+      // Attaching is a no-bump write, so create()'s version is the one the
+      // record ends on.
       const warnings = await reconcileAttachments(stack, record.id, dir);
       await releaseEdit(dir);
       return {
@@ -167,26 +164,25 @@ export async function commitEdit(
       };
     }
 
-    const record = await stack.get(data.recordId);
-    if (!record) return { ok: false, message: `Record "${data.recordId}" no longer exists.` };
+    const record = await requireLiveRecord(stack, data.recordId);
+    const patch = buildPatch(record.content, parsed.content, data.bodyField);
+    const tagEdits = diffTags(record, parsed.tags);
+    const fence = { ifVersion: opts.force ? undefined : data.baseVersion };
 
-    const patch = buildPatch(record.content, parsed.content);
-    // One fenced write carrying both aspects: core checks the destination
-    // exists and refuses a cycle. A move is no-bump on its own, but naming
-    // `contentPatch` alongside it restores `ifVersion` over the whole call.
-    const written = await stack.mutate(
-      data.recordId,
-      { contentPatch: patch, parentId: parsed.parentId },
-      { ifVersion: opts.force ? undefined : data.baseVersion },
-    );
-    // Tags and attachments reconcile afterwards and bump nothing, so the
-    // version this write produced is the one the record ends on.
-    await reconcileTags(stack, record, parsed.tags);
-    const warnings = await reconcileAttachments(stack, data.recordId, dir);
+    // The writes that leave the version alone go first: a failure part-way
+    // leaves `baseVersion` current, so running `commit` again is safe.
+    if (parsed.parentId !== (record.parentId ?? null)) {
+      await stack.setParent(record.id, parsed.parentId, fence);
+    }
+    if (tagEdits.length > 0) await stack.editAssociations(record.id, tagEdits, fence);
+    const written =
+      Object.keys(patch).length > 0 ? await stack.patchContent(record.id, patch, fence) : record;
+
+    const warnings = await reconcileAttachments(stack, record.id, dir);
     await releaseEdit(dir);
     return {
       ok: true,
-      message: withWarnings(`Committed ${data.recordId}, v${written.version}.`, warnings),
+      message: withWarnings(`Committed ${record.id}, v${written.version}.`, warnings),
     };
   } catch (err) {
     // Match on the stable `code` rather than `instanceof`: a linked dev
@@ -194,12 +190,12 @@ export async function commitEdit(
     // then fail an identity check against this package's classes.
     const code = stackErrorCode(err);
     if (code === 'version_conflict') {
-      const v = err as { actualVersion?: number; expectedVersion?: number };
+      const v = err as { actualVersion?: number };
       return {
         ok: false,
         message:
           `Conflict: "${data.recordId}" moved to v${v.actualVersion} while you were editing ` +
-          `(you started from v${v.expectedVersion}).\nReview with \`hstack show ${data.recordId} --history\`, ` +
+          `(you started from v${data.baseVersion}).\nReview with \`hstack show ${data.recordId} --history\`, ` +
           `then re-\`hstack edit\` or \`hstack commit --force\`. Your working copy is kept.`,
       };
     }
@@ -277,31 +273,39 @@ async function resolveBodyField(
   return bodyFieldOf(type);
 }
 
+/** The fields the file changes, as a merge patch: a removed field is `null`. */
 function buildPatch(
   before: Record<string, unknown>,
   after: Record<string, unknown>,
-): Record<string, unknown | null> {
-  const patch: Record<string, unknown | null> = { ...after };
+  bodyField: string | null,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(after)) {
+    if (value === null && !(key in before)) continue;
+    if (!deepEqual(before[key], value)) patch[key] = value;
+  }
   for (const key of Object.keys(before)) {
-    if (RESERVED_FRONT_MATTER_KEYS.includes(key)) continue;
-    if (!(key in after)) patch[key] = null;
+    if (RESERVED_FRONT_MATTER_KEYS.includes(key) || key in after) continue;
+    // A blank body parses as no field at all, which is no change to a blank one.
+    if (key === bodyField && String(before[key]).trim() === '') continue;
+    patch[key] = null;
   }
   return patch;
 }
 
-async function reconcileTags(
-  stack: Stack,
-  record: { id: string; associations?: { kind: string; label: string }[] },
-  desired: string[],
-): Promise<void> {
+function diffTags(record: StackRecord, desired: string[]): AssociationEdit[] {
   const current = new Set(
     (record.associations ?? []).filter((a) => a.kind === 'tag').map((a) => a.label),
   );
   const want = new Set(desired);
-  for (const label of want)
-    if (!current.has(label)) await stack.associate(record.id, { kind: 'tag', label });
-  for (const label of current)
-    if (!want.has(label)) await stack.dissociate(record.id, { kind: 'tag', label });
+  const edit = (op: AssociationEdit['op'], label: string): AssociationEdit => ({
+    op,
+    association: { kind: 'tag', label },
+  });
+  return [
+    ...[...want].filter((l) => !current.has(l)).map((l) => edit('add', l)),
+    ...[...current].filter((l) => !want.has(l)).map((l) => edit('remove', l)),
+  ];
 }
 
 const NOTES_RE = /^(?:[ \t]*(?:#[^\n]*)?\n)*(?=---\n)/;

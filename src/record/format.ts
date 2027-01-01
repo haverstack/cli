@@ -116,8 +116,15 @@ export function readonlyBlock(
     createdAt: iso(record.createdAt),
     updatedAt: iso(record.updatedAt),
   };
-  if (record.entityId) ro.entityId = record.entityId;
-  if (record.updatedBy && record.updatedBy !== record.entityId) ro.updatedBy = record.updatedBy;
+  const { createdBy, updatedBy } = record;
+  if (createdBy) ro.createdBy = createdBy;
+  if (
+    updatedBy &&
+    (updatedBy.subjectId !== createdBy?.subjectId ||
+      updatedBy.principalId !== createdBy?.principalId)
+  ) {
+    ro.updatedBy = updatedBy;
+  }
   if (record.deletedAt) ro.deletedAt = iso(record.deletedAt);
   if (record.unlistedAt) ro.unlistedAt = iso(record.unlistedAt);
 

@@ -12,7 +12,7 @@ import {
 describe('the shared grammar', () => {
   it('treats a bare DID as an entity — the one inferred shape', () => {
     expect(parsePermissionTarget('did:key:z6MkAlice')).toEqual({
-      scope: 'entity',
+      kind: 'entity',
       entityId: 'did:key:z6MkAlice',
     });
     expect(parsePermissionTarget('entity:did:key:z6MkAlice')).toEqual(
@@ -21,9 +21,9 @@ describe('the shared grammar', () => {
   });
 
   it('reads a record, with and without another stack', () => {
-    expect(parseLinkTarget('record:01hx')).toEqual({ scope: 'record', recordId: '01hx' });
+    expect(parseLinkTarget('record:01hx')).toEqual({ kind: 'record', recordId: '01hx' });
     expect(parseLinkTarget('record:01hx@https://other.example')).toEqual({
-      scope: 'record',
+      kind: 'record',
       recordId: '01hx',
       stackUrl: 'https://other.example',
     });
@@ -31,7 +31,7 @@ describe('the shared grammar', () => {
 
   it('splits an external target on its first slash, so the id may hold more', () => {
     expect(parseLinkTarget('external:atproto/at://did:plc:x/app.bsky.feed.post/3k')).toEqual({
-      scope: 'external',
+      kind: 'external',
       ns: 'atproto',
       id: 'at://did:plc:x/app.bsky.feed.post/3k',
     });
@@ -72,9 +72,9 @@ describe('the shared grammar', () => {
 
 describe('each command takes only its own arms', () => {
   it('gives perm what it accepts', () => {
-    expect(parsePermissionTarget('anyone')).toEqual({ scope: 'anyone' });
+    expect(parsePermissionTarget('anyone')).toEqual({ kind: 'anyone' });
     expect(parsePermissionTarget('group:g/admin')).toEqual({
-      scope: 'group',
+      kind: 'group',
       groupId: 'g',
       role: 'admin',
     });
@@ -89,7 +89,7 @@ describe('each command takes only its own arms', () => {
 
   it('gives link what it accepts', () => {
     expect(parseLinkTarget('external:email/a@b.example')).toEqual({
-      scope: 'external',
+      kind: 'external',
       ns: 'email',
       id: 'a@b.example',
     });

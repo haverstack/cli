@@ -12,8 +12,12 @@ let dir: string;
 let filePath: string;
 
 beforeEach(async () => {
-  stack = await Stack.create(new MemoryAdapter({ ownerEntityId: 'did:key:zOwner' }));
-  await stack.defineType('com.example/contact@1', 'Contact', { name: { kind: 'string' } });
+  stack = await Stack.open(await MemoryAdapter.open({ ownerEntityId: 'did:key:zOwner' }));
+  await stack.defineType({
+    id: 'com.example/contact@1',
+    name: 'Contact',
+    schema: { name: { kind: 'string' } },
+  });
   id = (await stack.create('com.example/contact@1', { name: 'Ada' })).id;
   dir = await mkdtemp(join(tmpdir(), 'hstack-attach-cmd-'));
   filePath = join(dir, 'avatar.png');

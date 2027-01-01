@@ -39,7 +39,7 @@ It is also **script-composable**. Every read command takes `--json` for piping i
 - **Serving.** That is the stack server's job.
 - **Being a sync client.** It reads and writes on demand. No background daemon, no local
   mirror.
-- **Authoring migration functions.** `registerMigration` takes a JS closure over old and
+- **Authoring migration functions.** A migration is a JS closure over old and
   new content — app code, not admin data a CLI flag can carry. `hstack types define`
   registers a _schema_; moving records across versions with a function stays in app code.
 
@@ -54,6 +54,9 @@ backends:
 | --------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | A local SQLite file   | `@haverstack/adapter-local` `LocalAdapter` | `--stack <path>`, `$HAVERSTACK_STACK` pointing at a path, or a profile whose target is a path |
 | A remote stack server | `@haverstack/adapter-api` `APIAdapter`     | `--stack <name>` naming a server profile, or `$HAVERSTACK_STACK` naming one                   |
+
+A local file must already exist: the CLI opens stores and never creates one, so a mistyped
+path is an error rather than a new empty stack.
 
 One seam, `openStack(target)`, produces a `Stack`; everything downstream is written
 against `StackClient` and does not know which backend it has. A configurable default
@@ -128,8 +131,8 @@ Authentication to a server is the DID challenge–response handshake, not a shar
 `hstack stack add <name> --url <u>` generates a `did:key` Ed25519 keypair, prints the DID
 for the stack owner to grant, and stores the private key. `APIAdapter.open()` runs the
 handshake on open and re-runs it when the token expires, so there is no token to manage
-by hand. `expectedOwner`, when set, makes `open()` refuse a server whose discovery
-reports a different owner.
+by hand. `expectedOwner`, when set, is passed to `open()` as
+`ownerEntityId`, which refuses a server whose discovery reports a different owner.
 
 Key custody is the CLI's job — core is explicit that it is an app concern
 (`identity.md`: "not this library's job"). The `key` field in a profile is the
@@ -155,8 +158,8 @@ Local files need no identity: an unscoped `Stack` names no requester. `hstack st
 
 An edit in progress is a **lock plus a working directory**. `hstack new` / `hstack edit`
 materialize a record, open your editor on it, and _exit_. You edit — and save — as
-freely as you like. `hstack commit` validates the working copy and writes it back as one
-`mutate()`. `hstack discard` throws it away.
+freely as you like. `hstack commit` validates the working copy and writes back what
+changed. `hstack discard` throws it away.
 
 ### Why stateful, not a synchronous editor spawn
 
@@ -166,7 +169,7 @@ losing everything if the editor or terminal dies. The stateful model:
 
 - **makes frequent saves free.** The working copy is a plain file. Saving it fifty times
   while drafting produces exactly zero version-history entries; only `hstack commit` calls
-  `Stack.mutate()`.
+  `Stack.patchContent()`.
 - **survives a dead editor.** The working copy is on disk under XDG state; reopen it, or
   `hstack commit` it, whenever.
 - **lets you consult the stack mid-edit.** `hstack show <other-id>` in another terminal
@@ -193,13 +196,13 @@ a layout bug.
 
 ### Lifecycle
 
-| Command                                           | Does                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hstack new <typeId> [--parent <id>] [--id <id>]` | Fetch the type, scaffold `record.md`, take a lock in `mode: "new"`, launch the editor.                                                                                                                                                                                      |
-| `hstack edit <id>`                                | Fetch the record + its type, render `record.md`, snapshot `version` as `baseVersion`, take a lock in `mode: "edit"`, launch the editor. Download existing `embed` attachments into the working dir.                                                                         |
-| `hstack status`                                   | List every open edit for the active stack: record id, type, mode, age, and whether it is stale (working file gone).                                                                                                                                                         |
-| `hstack commit [<id>]`                            | Parse `record.md`, validate against the schema, reconcile `tags` as a set, write via `create()` (new) or `mutate()` with `ifVersion: baseVersion` (edit). On success, release the lock and delete the working dir. `<id>` is required only when more than one edit is open. |
-| `hstack discard [<id>]`                           | Delete the working dir and lock. Never touches the stack. `--stale` sweeps every stale edit.                                                                                                                                                                                |
+| Command                                           | Does                                                                                                                                                                                                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `hstack new <typeId> [--parent <id>] [--id <id>]` | Fetch the type, scaffold `record.md`, take a lock in `mode: "new"`, launch the editor.                                                                                                                                                           |
+| `hstack edit <id>`                                | Fetch the record + its type, render `record.md`, snapshot `version` as `baseVersion`, take a lock in `mode: "edit"`, launch the editor. Download existing `embed` attachments into the working dir.                                              |
+| `hstack status`                                   | List every open edit for the active stack: record id, type, mode, age, and whether it is stale (working file gone).                                                                                                                              |
+| `hstack commit [<id>]`                            | Parse `record.md`, validate against the schema, write via `create()` (new) or the [commit writes](#what-commit-writes) (edit). On success, release the lock and delete the working dir. `<id>` is required only when more than one edit is open. |
+| `hstack discard [<id>]`                           | Delete the working dir and lock. Never touches the stack. `--stale` sweeps every stale edit.                                                                                                                                                     |
 
 `hstack new` / `hstack edit` return once the working directory exists and hand the editor
 launch to the CLI. A GUI editor is spawned **detached**, releasing any lock on a local
@@ -220,43 +223,52 @@ deliberate: opened after, it would only ever appear once you'd already closed th
 you wanted it open alongside. The editor is `config.editor`, else `$VISUAL`, else
 `$EDITOR`; with none set, `new`/`edit` just print the file path to open.
 
-**`parentId` moves with the record.** Core's `mutate()` carries a content patch and a
-`parentId` in one fenced write, so editing the `parentId` line and committing moves the
-record — core checks the destination exists and refuses a cycle, surfaced as an ordinary
-kept-copy failure if either is wrong. A move on its own is a **no-bump** write (below);
-naming `contentPatch` alongside it is what puts the whole call back under `ifVersion`. A root record's rendered
-buffer has no live `parentId` line to edit, so `hstack edit` always leaves a commented
-`# parentId:` hint in its place — otherwise moving a record would be a capability with no
-way to discover it from the file alone. Re-uploading files dropped into the working
-directory is Phase 6.
+A root record's rendered buffer has no live `parentId` line to edit, so `hstack edit`
+always leaves a commented `# parentId:` hint in its place — otherwise moving a record
+would be a capability with no way to discover it from the file alone.
 
 ### What does and does not bump a version
 
-Core (0.33–0.35) settled six operations as **no-bump**: `associate`, `dissociate`,
-`permissions`, `reparent`, `unlist` and `list`. They leave `version` _and_ `updatedAt`
-exactly where they stand, take no snapshot, and are not fenced by `ifVersion` — a
-set-add/remove composes correctly whatever order two writers land in, so there was never
-a race for a precondition to guard. Only a content patch and the whole-record verbs bump.
+Moving a record and changing its associations or permissions are **no-bump** writes: they
+leave `version` _and_ `updatedAt` where they stand and take no snapshot. A content patch
+and the whole-record verbs bump. Every one of them accepts `ifVersion`.
 
-Two consequences the CLI lives with:
+So `tag` / `link` / `perm` / `attach` report no version: printing the unchanged one would
+read as "this wrote at v4" rather than "v4 is where this record still is". They compare the
+record before and after instead, so a repeat says `already tagged` rather than claiming a
+write that did not happen.
 
-- **`tag` / `link` / `perm` / `attach` report no version.** There is none to report, and
-  printing the unchanged one would read as "this wrote at v4" rather than "v4 is where
-  this record still is". They compare the record before and after instead, so a repeat
-  says `already tagged` rather than claiming a write that did not happen.
-- **`hstack commit` reports the version its own `mutate()` produced**, not a re-read after
-  the tag and attachment reconcile. Those reconcile passes cannot move it.
+### What commit writes
+
+Content, parent and associations are separate writes, so `hstack commit` orders them to be
+safe to repeat. Each is compared with the record as it now stands, and skipped if nothing
+differs:
+
+1. `setParent()`, if the `parentId` line changed. Core checks the destination exists and
+   refuses a cycle.
+2. One `editAssociations()` carrying every tag added and removed.
+3. `patchContent()` last, with only the fields that changed (a removed line is `null`).
+
+The first two leave the version alone, so a failure at any point leaves `baseVersion`
+current: the working copy is kept, and running `commit` again finishes the job. A new
+record is one `create()` with its tags inside it.
+
+Attachments are reconciled after these, best-effort and unfenced (below). The version
+`commit` reports is the one its content patch produced.
 
 ### Optimistic concurrency
 
 `hstack edit` records the record's `version` as `baseVersion`. `hstack commit` passes it as
-`ifVersion`. If the record moved on the stack while you were editing — likelier here than
-elsewhere because the window is a whole writing session — `mutate()` throws
-`StackVersionConflictError { expectedVersion, actualVersion }`. The commit fails, the
-working copy is left exactly as it is, and `hstack` prints the conflict plus how to see what
-changed (`hstack show <id> --history`). Resolving it is manual: re-`hstack edit` a fresh copy
-and reapply, or force past it with `hstack commit --force` (drops `ifVersion`,
-last-writer-wins). Nothing is ever lost to a rejected write.
+`ifVersion` on every write above. If the record moved on the stack while you were editing —
+likelier here than elsewhere because the window is a whole writing session — the first
+write throws `StackVersionConflictError { expectedVersion, actualVersion }`, so nothing is
+applied. The working copy is left exactly as it is, and `hstack` prints the conflict plus
+how to see what changed (`hstack show <id> --history`). Resolving it is manual: re-`hstack
+edit` a fresh copy and reapply, or force past it with `hstack commit --force` (drops
+`ifVersion`, last-writer-wins).
+
+The fence sees only what bumps the version. A tag or a move made elsewhere during the edit
+does not, and `commit` makes the record match the file.
 
 ### Stale locks
 
@@ -286,11 +298,11 @@ _readonly:
   version: 4
   createdAt: 2026-08-01T10:00:00Z
   updatedAt: 2026-09-01T09:00:00Z
-  entityId: did:key:z6Mk…
+  createdBy: { subjectId: did:key:z6Mk… }
   associations:            # shown for context; edited via `hstack link` / `hstack tag`
-    - { kind: relationship, label: blocks, target: { scope: record, recordId: 01h… } }
+    - { kind: relationship, label: blocks, target: { kind: record, recordId: 01h… } }
   permissions:             # shown for context; edited via `hstack perm`
-    - { kind: permission, label: read, grantee: { scope: entity, entityId: did:key:z6Mk… } }
+    - { kind: permission, label: read, grantee: { kind: entity, entityId: did:key:z6Mk… } }
     - { kind: anyone, label: read }
 ---
 Body text goes here — the schema's one `text` field.
@@ -303,7 +315,8 @@ Body text goes here — the schema's one `text` field.
   without being noisy — `hstack new --minimal` scaffolds only required fields, and
   `hstack edit` shows only fields that are set (plus `--all` to surface the rest).
 - **`_readonly` is exactly that.** Associations, permissions, `version`, and authorship
-  are shown so `record.md` is a faithful snapshot. `commit` compares the block against
+  (`createdBy`, and `updatedBy` when it differs — each a `subjectId`, plus a `principalId`
+  when something acted for them) are shown so `record.md` is a faithful snapshot. `commit` compares the block against
   what `edit` rendered: an unchanged block is dropped from the write, a **present but
   altered** block is refused with a pointer to `hstack link` / `perm` / `tag`, and a
   block **deleted wholesale** is fine — removing the snapshot changes nothing.
@@ -345,6 +358,7 @@ pre-flight.
   schema says it is, and field-name characters are still checked inside it.
 - `date` fields against the ISO shape core pins (a regex, then `Date.parse` as a
   calendar check) — not bare `Date.parse`.
+- `enum` against its declared `values`, and numbers must be finite.
 - `file-ref` against SHA-256 hex; scalar kind mismatches (`number` where a `string` was
   declared, …) by path.
 - `array` / `object` structurally, recursively, with indexed paths (`emails[1].value`).
@@ -366,7 +380,7 @@ how typeable the value is, not by mechanism.
 ### In the front matter
 
 - **`tags:`** — a YAML list, mapped to `tag` associations on commit and **reconciled as
-  a set**: tags added to the list associate, tags removed dissociate. Cheap to type,
+  a set**: tags added to the list are added to the record, tags removed are removed. Cheap to type,
   cheap to diff.
 - **`parentId`** — a native field, not an association; a plain scalar key.
 
@@ -381,8 +395,8 @@ hstack tag   add|rm <id> <label>
 hstack link  add|rm <id> --label <l> --to <target>
 hstack perm  add|rm <id> --to <target> [--read] [--write]
 hstack perm  ls <id>
-hstack grant add|rm <typeId> --to <target> <action>...
-hstack grant ls [--type <typeId>] [--to <target>]
+hstack grant add|rm <baseId> --to <target> <action>...
+hstack grant ls [--type <baseId>] [--to <target>]
 ```
 
 Typing a discriminated union as YAML in a text file is precisely what a text editor is
@@ -402,13 +416,13 @@ below.
 | `did:key:z6Mk…`          | the entity arm — sugar for `entity:`                    | `perm` `grant` `link` |
 | `entity:<did>`           | the entity arm                                          | `perm` `grant` `link` |
 | `group:<id>/<role>`      | the group arm; `member`, `admin`, or `any` when listing | `perm` `grant`        |
-| `record:<id>`            | `{ scope: 'record', recordId }`                         | `link`                |
+| `record:<id>`            | `{ kind: 'record', recordId }`                          | `link`                |
 | `record:<id>@<stackUrl>` | …in another stack                                       | `link`                |
-| `external:<ns>/<id>`     | `{ scope: 'external', ns, id }`                         | `link`                |
+| `external:<ns>/<id>`     | `{ kind: 'external', ns, id }`                          | `link`                |
 
 **This vocabulary is the CLI's own, and deliberately wider than any single core union.**
-Core keeps three apart on purpose — [a permission's grantee "is its own shape, not a
-`RelationshipTarget`, which has no role and no group scope"][spec-perm], and `anyone` is
+Core keeps three apart on purpose — [a permission's grantee is its own shape, not a
+`RelationshipTarget`][spec-perm], and `anyone` is
 a kind rather than a grantee so no dropped field can produce world-read. That split is
 right for the data model and wrong for a person, who is naming Alice either way. So the
 CLI parses one grammar and each command narrows to the arms it accepts. The narrowing is
@@ -461,26 +475,23 @@ The single seam is the point. `--pick` (below, deferred) resolves a partial filt
 id and substitutes it into the invoking command — against three flag shapes that would be
 three substitution paths and three sets of rules about which flag it may fill.
 
-**`perm` writes one element at a time.** Record permissions are associations: the ACL is
-two kinds over the same table — `{ kind: 'permission', label: 'read'|'write', grantee }`,
-whose grantee is `{ scope: 'entity', entityId }` or `{ scope: 'group', groupId, role }`,
-plus `{ kind: 'anyone', label: 'read' }` for world-read spelled affirmatively. Core's
-`grantAccess(id, el)` / `revokeAccess(id, el)` add and withdraw exactly one, and `perm`
-calls those rather than the `permissions` change-set key. The key replaces the whole set,
-so between the read it would need and the write, whatever a second admin granted is gone;
-a per-element write is the spelling that survives two people sharing one record at once.
+**`perm` names only what it changes.** Record permissions are associations: the ACL is
+two kinds of element — `{ kind: 'permission', label: 'read'|'write', grantee }`, whose
+grantee is `{ kind: 'entity', entityId }` or `{ kind: 'group', groupId, role }`, plus
+`{ kind: 'anyone', label: 'read' }` for world-read spelled affirmatively. `perm add` and
+`perm rm` each make one `editAccess()` call carrying just those elements, so read and write
+move together. `setAccess()` would replace the whole set, discarding whatever a second
+admin granted since it was read.
 
 An element's identity is its bit plus its grantee, and a role is **required** on a group —
 member is the wider set, admin the narrower, and the two are different elements, so
 `group:<id>` with no role is a parse error rather than a guess. `anyone` carries `read`
 and nothing else; `--write` beside it is refused rather than written and then bounced by
-core. `perm add --read --write` grants read first and `perm rm` withdraws write first,
-because core's cross-element invariant is that **no write lands in a set whose grantee
-cannot read it** — the CLI does not re-derive that rule, it just does not fight the one
-ordering that satisfies it, and lets core's message teach the rest. `perm rm` naming
-neither bit withdraws the target's access entirely; naming one withdraws just that one.
-`perm ls` prints the whole ACL, which is otherwise only visible in `show --json` and the
-`_readonly` block.
+core. Core holds the set each call would leave to **no write without read**; the CLI does
+not re-derive that rule, and lets core's message teach it. `perm rm` naming neither bit
+withdraws the target's access entirely; naming one withdraws just that one. `perm ls`
+prints the whole ACL, which is otherwise only visible in `show --json` and the `_readonly`
+block.
 
 `grant` actions are core's `GrantAction` set — `create`, `read-own`, `read-any`,
 `update-own`, `update-any`, `delete-own`, `delete-any`. Its `--to` is `authenticated`
@@ -491,9 +502,13 @@ answers _coverage_ (grants naming them, their groups, and every authenticated gr
 it is not a preview of what `grant rm` would withdraw. Core enforces the action dependency (a
 `-any`/`-own` mutate action needs a matching-scope read action in the same grant) and
 names the missing one in its own error; the CLI does not re-derive that rule client-side,
-since a copy could disagree with the answer that actually governs the write. `revoke()`
+since a copy could disagree with the answer that actually governs the write. `revokeType()`
 returns what it withdrew, so `grant rm` reports a count rather than a silent success.
 Grants are `_grant` records under the hood and work through either backend.
+
+A grant covers a type family, so `grant` takes a **base id** (`com.example/note`). Core
+refuses a type id with an `@version`, and the CLI passes that refusal through. `grant ls
+--type` is the CLI's own filter, so it refuses one itself rather than listing nothing.
 
 ### Attachments — both ways
 
@@ -541,6 +556,16 @@ gives, not to invent a more specific one the server never promised.
 
 ---
 
+## Soft-deleted records
+
+`get()` hides a soft-deleted record, which would read as "no such record". Every command
+given a record id looks it up through one helper (`src/lookup.ts`) that asks for deleted
+records too. `show`, `versions`, `rm` and `restore` act on one; `edit`, `commit`, `tag`,
+`link`, `perm` and `attach` say it is deleted and how to restore it. `commit` keeps the
+working copy when it does.
+
+---
+
 ## Command surface
 
 | Command                                                                      | Purpose                                                                                |
@@ -559,11 +584,11 @@ gives, not to invent a more specific one the server never promised.
 | `hstack discard [<id>]`                                                      | Abandon a working copy — `--stale` to sweep stale locks                                |
 | `hstack rm <id>`                                                             | Soft-delete — `--hard` to purge (owner-only on a server), reporting what it referenced |
 | `hstack restore <id>`                                                        | Undelete                                                                               |
-| `hstack versions <id>`                                                       | Version history                                                                        |
+| `hstack versions <id>`                                                       | Version history; `BY` names the principal too when one acted (`subject via principal`) |
 | `hstack tag add\|rm <id> <label>`                                            | Add or remove a tag                                                                    |
 | `hstack link add\|rm <id> --label <l> (...)`                                 | Add or remove a relationship (above)                                                   |
 | `hstack perm add\|rm <id> (...)` / `hstack perm ls <id>`                     | Grant or withdraw one element of a record's ACL; list the whole of it (above)          |
-| `hstack grant add\|rm <typeId> (...) <action>...` / `hstack grant ls`        | Type-level grants (above)                                                              |
+| `hstack grant add\|rm <baseId> (...) <action>...` / `hstack grant ls`        | Type-level grants (above)                                                              |
 | `hstack attach add\|rm <id> --label <l> (...)`                               | Attach or detach a file outside an edit session (above)                                |
 
 Every read command takes `--json`. Every listing command **loops the cursor to
@@ -578,8 +603,8 @@ implied it was the whole set would be a truncation bug.
 
 **The CLI defines none.** It reads `GET /types` (or the local equivalent) and works with
 whatever it finds. `hstack types define` registers a type from a schema file — the way a
-stack gets bootstrapped without writing code — calling `stack.defineType(id, name,
-schema, { migratesFrom })`.
+stack gets bootstrapped without writing code — calling `stack.defineType({ id, name,
+schema, migratesFrom })`.
 
 Registering an identical schema (same `schemaHash` and `name`) returns before any write,
 so re-running a define script is cheap. An illegal schema change on an existing `id`
@@ -589,7 +614,8 @@ in app code, a migration) — so it propagates verbatim rather than the CLI maki
 go read about drift. Additive-in-place evolution (new optional fields only) is accepted
 without a version bump, matching core.
 
-Migration _functions_ stay out of scope: `registerMigration` takes a JS closure, and
+Migration _functions_ stay out of scope: a migration is a JS closure handed to
+`Stack.open()`, and
 `commitMigration` / `migrateAll` are owner-acting-alone operations best driven from the
 owning app.
 
@@ -620,7 +646,6 @@ owning app.
 
 The package's own tests use `MemoryAdapter` for speed and a temp `LocalAdapter` file
 where adapter-specific behavior matters; `tests/server-integration.test.ts` runs the
-same commands against a real, listening `@haverstack/server` instance for the
-server-only paths (permission refusals, `includeUnlisted`, `ifVersion` conflicts).
-`scripts/smoke.mjs` spawns the actual built `dist/cli.js` binary end to end, so a
-packaging or argv-parsing mistake the in-process suite can't see still fails CI.
+same commands against a real, listening `@haverstack/server` instance, as a grantee and as
+the owner. `scripts/smoke.mjs` spawns the actual built `dist/cli.js` binary end to end, so
+a packaging or argv-parsing mistake the in-process suite can't see still fails CI.

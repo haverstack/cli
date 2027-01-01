@@ -51,7 +51,7 @@ export type OpenStackOptions = {
 async function openLocal(path: string): Promise<OpenedStack> {
   const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
   const adapter = await LocalAdapter.open({ path: abs });
-  const stack = await Stack.create(adapter);
+  const stack = await Stack.open(adapter);
   return { stack, target: abs, mode: 'unscoped', close: () => stack.close() };
 }
 
@@ -64,9 +64,9 @@ async function openServer(url: string, label: string, profile?: Profile): Promis
   const adapter = await APIAdapter.open({
     url,
     credential,
-    expectedOwner: profile?.expectedOwner,
+    ownerEntityId: profile?.expectedOwner,
   });
-  const stack = await Stack.create(adapter);
+  const stack = await Stack.open(adapter);
   return {
     stack,
     target: label,
