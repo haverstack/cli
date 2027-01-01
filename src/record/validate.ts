@@ -33,7 +33,10 @@ function checkField(
   out: FieldIssue[],
   depth: number,
 ): void {
-  if (depth > MAX_DEPTH) return;
+  if (depth > MAX_DEPTH) {
+    out.push({ path, message: `nested deeper than ${MAX_DEPTH} levels` });
+    return;
+  }
 
   if (def.kind === 'array') {
     if (!Array.isArray(value)) {
@@ -42,17 +45,23 @@ function checkField(
     }
     // open: true declares a list, contents unspecified — held to its own
     // kind, not to what's inside.
-    if (def.open) return;
+    if (def.open) {
+      checkJsonValue(value, path, out, depth);
+      return;
+    }
     value.forEach((item, i) => checkField(item, def.items, `${path}[${i}]`, out, depth + 1));
     return;
   }
 
   if (def.kind === 'object') {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (typeof value !== 'object' || value === null || !isPlainJsonObject(value)) {
       out.push({ path, message: `expected a mapping, got ${typeName(value)}` });
       return;
     }
-    if (def.open) return;
+    if (def.open) {
+      checkJsonValue(value, path, out, depth);
+      return;
+    }
     walkSchema(value as Record<string, unknown>, def.properties, path, out, depth + 1);
     return;
   }
@@ -80,6 +89,50 @@ function checkField(
     const allowed = def.values.map((v) => JSON.stringify(v)).join(', ');
     out.push({ path, message: `expected one of ${allowed}, got ${JSON.stringify(value)}` });
   }
+}
+
+// An open container's interior is undeclared, but it still has to be plain
+// JSON within the depth cap. YAML tags and anchors can express values that
+// are not: `!!set`, `!!timestamp`, an alias to an enclosing node.
+function checkJsonValue(
+  value: unknown,
+  path: string,
+  out: FieldIssue[],
+  depth: number,
+  ancestors: object[] = [],
+): void {
+  if (depth > MAX_DEPTH) {
+    out.push({ path, message: `nested deeper than ${MAX_DEPTH} levels` });
+    return;
+  }
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      out.push({ path, message: `expected a finite number, got ${value}` });
+    }
+    return;
+  }
+  if (typeof value !== 'object' || !(Array.isArray(value) || isPlainJsonObject(value))) {
+    out.push({ path, message: `expected a JSON value, got ${typeName(value)}` });
+    return;
+  }
+  if (ancestors.includes(value)) {
+    out.push({ path, message: 'expected a JSON value, got a circular reference' });
+    return;
+  }
+  const next = [...ancestors, value];
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => checkJsonValue(item, `${path}[${i}]`, out, depth + 1, next));
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    checkJsonValue(child, `${path}.${key}`, out, depth + 1, next);
+  }
+}
+
+function isPlainJsonObject(value: object): boolean {
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 function walkSchema(
@@ -110,13 +163,23 @@ function walkSchema(
   }
 }
 
-function walkKeys(value: unknown, prefix: string, out: FieldIssue[], depth: number): void {
+function walkKeys(
+  value: unknown,
+  prefix: string,
+  out: FieldIssue[],
+  depth: number,
+  ancestors: object[] = [],
+): void {
   if (depth > MAX_DEPTH) return;
+  if (value === null || typeof value !== 'object') return;
+  // A YAML alias to an enclosing node: following it again finds no new names,
+  // and two of them per level would double the walk up to the depth cap.
+  if (ancestors.includes(value)) return;
+  const next = [...ancestors, value];
   if (Array.isArray(value)) {
-    value.forEach((item, i) => walkKeys(item, `${prefix}[${i}]`, out, depth + 1));
+    value.forEach((item, i) => walkKeys(item, `${prefix}[${i}]`, out, depth + 1, next));
     return;
   }
-  if (value === null || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
     const path = prefix ? `${prefix}.${key}` : key;
     if (KEY_METACHARACTER_RE.test(key)) {
@@ -125,13 +188,15 @@ function walkKeys(value: unknown, prefix: string, out: FieldIssue[], depth: numb
         message: `field name contains a reserved character (${KEY_METACHARACTERS.join(' ')})`,
       });
     }
-    walkKeys(child, path, out, depth + 1);
+    walkKeys(child, path, out, depth + 1, next);
   }
 }
 
 function typeName(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'list';
+  // "object" would not say why a Set or a Date is not a mapping.
+  if (typeof value === 'object' && !isPlainJsonObject(value)) return value.constructor.name;
   return typeof value;
 }
 

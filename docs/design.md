@@ -314,6 +314,11 @@ Body text goes here — the schema's one `text` field.
 - **Every non-body field becomes a front-matter key.** `string`/`number`/`boolean`/
   `date`/`record-ref`/`file-ref` round-trip as YAML scalars; `array` and `object` fields
   as nested YAML.
+- **An `enum` field lists its allowed values** wherever its kind is labelled — the
+  scaffold, `types show` and `renderRecord`'s `all` listing — including inside arrays and
+  objects. That listing lays an unset field out as the scaffold does, commented out, so an
+  object's properties are there to uncomment. In `record.md` a list of objects has no line
+  per item property, so the enums of its items are named on the list's own line.
 - **Required fields are scaffolded present; optional fields commented-out.** Discoverable
   without being noisy — `hstack new --minimal` scaffolds only required fields, and
   `hstack edit` shows only fields that are set (plus `--all` to surface the rest).
@@ -357,11 +362,15 @@ pre-flight.
 - **a field the schema does not declare is rejected**, at every depth — matching core's
   own stance (a stray key is a typo, stale data, or a native field that landed in
   content by mistake). A field declared `open: true` is the deliberate exception: its
-  interior is unvalidated, though it is still held to being the array or object the
+  interior is not checked against a schema, though it is still held to being the array or object the
   schema says it is, and field-name characters are still checked inside it.
 - `date` fields against the ISO shape core pins (a regex, then `Date.parse` as a
   calendar check) — not bare `Date.parse`.
-- `enum` against its declared `values`, and numbers must be finite.
+- `enum` against its declared `values`, and numbers must be finite (`.nan` and `.inf`
+  are refused).
+- inside `open` containers, everything is plain JSON: no non-finite numbers, no `!!set`
+  or `!!timestamp` values, no self-referencing anchors.
+- nesting no deeper than core allows (32 levels below a top-level field).
 - `file-ref` against SHA-256 hex; scalar kind mismatches (`number` where a `string` was
   declared, …) by path.
 - `array` / `object` structurally, recursively, with indexed paths (`emails[1].value`).

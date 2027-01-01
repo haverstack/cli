@@ -79,8 +79,10 @@ export function renderRecord(
   }
   if (opts.all && type) {
     const missing = unsetFieldLines(record, type, body);
+    // A replacer function, because schema text such as an enum value `$$` is
+    // a substitution pattern in a replacement string.
     if (missing.length > 0)
-      yaml = yaml.replace('\n_readonly:', `\n${missing.join('\n')}\n_readonly:`);
+      yaml = yaml.replace('\n_readonly:', () => `\n${missing.join('\n')}\n_readonly:`);
   }
 
   const bodyValue = body ? record.content[body] : undefined;
@@ -88,14 +90,16 @@ export function renderRecord(
   return `---\n${yaml}\n---\n${bodyText ? `${bodyText}\n` : ''}`;
 }
 
-/** `# dueDate:  # optional — date` for each schema field the record has no value for. */
+/**
+ * Each schema field the record has no value for, laid out as the scaffold lays
+ * it out but wholly commented out, so uncommenting sets it.
+ */
 function unsetFieldLines(record: StackRecord, type: StackType, body: string | null): string[] {
   const lines: string[] = [];
   for (const [name, def] of Object.entries(type.schema)) {
     if (name === body || name in record.content || RESERVED_FRONT_MATTER_KEYS.includes(name))
       continue;
-    const label = def.required ? 'required' : 'optional';
-    lines.push(`# ${name}:`.padEnd(26) + ` # ${label} — ${fieldKindLabel(def)}`);
+    lines.push(...fieldLines(name, def).map(commentOut));
   }
   return lines;
 }
@@ -157,11 +161,81 @@ export function summarize(record: StackRecord): string {
   return '—';
 }
 
-/** `string`, `array<string>`, `object`, `array<open>`, … for a schema field. */
+/** `string`, `array<string>`, `enum<"a" | "b">`, `array<open>`, … for a schema field. */
 export function fieldKindLabel(def: FieldDef): string {
   if (def.kind === 'array') return `array<${def.open ? 'open' : fieldKindLabel(def.items)}>`;
   if (def.kind === 'object' && def.open) return 'object<open>';
+  // Quoted, so a value holding a space, `|` or newline stays one value on one line.
+  if (def.kind === 'enum') return `enum<${def.values.map((v) => JSON.stringify(v)).join(' | ')}>`;
   return def.kind;
+}
+
+/** Lines for one schema field. Optional fields (and their subtrees) are commented out. */
+export function fieldLines(
+  name: string,
+  def: TypeSchema[string],
+  indent = 0,
+  minimal = false,
+): string[] {
+  if (!def.required && minimal) return [];
+  const pad = '  '.repeat(indent);
+  const mark = def.required ? '' : '# ';
+  const hint = [
+    `${def.required ? 'required' : 'optional'} — ${fieldKindLabel(def)}`,
+    ...itemEnumNotes(name, def),
+  ].join('; ');
+
+  // `open: true` declares no interior to scaffold — a single line stands
+  // for the whole field, same as any other leaf.
+  if (def.kind === 'object' && !def.open) {
+    const nested = Object.entries(def.properties).flatMap(([k, d]) =>
+      fieldLines(k, d, indent + 1, minimal),
+    );
+    // An optional object comments its whole subtree; a required one keeps
+    // its required children live.
+    const body = def.required ? nested : nested.map(commentOut);
+    return [hinted(`${pad}${mark}${name}:`, hint), ...body];
+  }
+
+  const value =
+    def.kind === 'array'
+      ? ' []'
+      : def.kind === 'object'
+        ? ' {}'
+        : def.kind === 'boolean'
+          ? ' false'
+          : '';
+  return [hinted(`${pad}${mark}${name}:${value}`, hint)];
+}
+
+/** `<lhs>` padded to a column, then `  # <note>`. */
+export function hinted(lhs: string, note: string): string {
+  return `${lhs.padEnd(25)} # ${note}`;
+}
+
+function commentOut(line: string): string {
+  const leading = line.match(/^\s*/)?.[0] ?? '';
+  const rest = line.slice(leading.length);
+  return rest.startsWith('# ') ? line : `${leading}# ${rest}`;
+}
+
+/**
+ * A list of objects gets no line per item property, so the enums inside it
+ * are named on the list's own line.
+ */
+function itemEnumNotes(name: string, def: FieldDef): string[] {
+  let inner = def;
+  while (inner.kind === 'array' && !inner.open) inner = inner.items;
+  return def.kind === 'array' && inner.kind === 'object' ? enumNotes(name, def) : [];
+}
+
+function enumNotes(path: string, def: FieldDef): string[] {
+  if (def.kind === 'enum') return [`${path}: ${fieldKindLabel(def)}`];
+  if (def.kind === 'array' && !def.open) return enumNotes(`${path}[]`, def.items);
+  if (def.kind === 'object' && !def.open) {
+    return Object.entries(def.properties).flatMap(([k, d]) => enumNotes(`${path}.${k}`, d));
+  }
+  return [];
 }
 
 export function formatSchema(schema: TypeSchema, indent = 0): string {
@@ -175,9 +249,10 @@ export function formatSchema(schema: TypeSchema, indent = 0): string {
     const req = def.required ? '  required' : '';
     lines.push(`${pad}${name.padEnd(width)}  ${fieldKindLabel(def)}${req}`);
     // `open: true` leaves the interior undeclared — nothing to recurse into.
-    if (def.kind === 'object' && !def.open) lines.push(formatSchema(def.properties, indent + 1));
-    else if (def.kind === 'array' && !def.open && def.items.kind === 'object' && !def.items.open) {
-      lines.push(formatSchema(def.items.properties, indent + 1));
+    let inner: FieldDef = def;
+    while (inner.kind === 'array' && !inner.open) inner = inner.items;
+    if (inner.kind === 'object' && !inner.open) {
+      lines.push(formatSchema(inner.properties, indent + 1));
     }
   }
   return lines.join('\n');

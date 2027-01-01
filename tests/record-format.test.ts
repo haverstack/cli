@@ -8,6 +8,7 @@ import {
   renderRecord,
   summarize,
 } from '../src/record/format.js';
+import { parseRecord } from '../src/record/parse.js';
 
 const noteType: StackType = {
   id: 'com.example/note@1',
@@ -181,5 +182,64 @@ describe('formatSchema', () => {
     expect(out).toMatch(/blob +object<open>/);
     expect(out).toMatch(/widgets +array<open>/);
     expect(out.split('\n')).toHaveLength(2); // no nested lines
+  });
+});
+
+describe('enum fields in a schema listing', () => {
+  const state = { kind: 'enum' as const, values: ['open', 'done'] };
+
+  it('labels the field with its allowed values', () => {
+    expect(fieldKindLabel(state)).toBe('enum<"open" | "done">');
+    expect(fieldKindLabel({ kind: 'array', items: state })).toBe('array<enum<"open" | "done">>');
+  });
+
+  it('lists the values of enums nested in objects and arrays', () => {
+    const item = { kind: 'object' as const, properties: { state } };
+    const out = formatSchema({
+      meta: item,
+      tasks: { kind: 'array', items: item },
+      grid: { kind: 'array', items: { kind: 'array', items: item } },
+    });
+    expect(out.match(/^ {2}state {2}enum<"open" \| "done">$/gm)).toHaveLength(3);
+  });
+});
+
+describe('optional fields listed by { all: true }', () => {
+  const render = (schema: StackType['schema']) =>
+    renderRecord({ ...baseRecord, content: {} }, { ...noteType, schema }, { all: true });
+
+  it('lists enum values verbatim, replacement patterns included', () => {
+    const values = ['$', '$$', '$&', "$'", '$`'];
+    const text = render({ price: { kind: 'enum', values } });
+    expect(text).toContain(`# optional — enum<"$" | "$$" | "$&" | "$'" | "$\`">\n_readonly:`);
+  });
+
+  it('lays out an unset object so an enum inside it can be uncommented and set', () => {
+    const state = { kind: 'enum' as const, values: ['open', 'done'] };
+    const schema: StackType['schema'] = {
+      meta: {
+        kind: 'object',
+        required: true,
+        properties: { state: { ...state, required: true }, past: { kind: 'array', items: state } },
+      },
+    };
+    const text = render(schema);
+    expect(text).toMatch(/^# meta: .*# required — object$/m);
+    expect(text).toMatch(/^ {2}# state: .*# required — enum<"open" \| "done">$/m);
+    expect(text).toMatch(/^ {2}# past: \[\] .*# optional — array<enum<"open" \| "done">>$/m);
+
+    const edited = text.replace('# meta:', 'meta:').replace('# state:', 'state: done');
+    const parsed = parseRecord(edited, { ...noteType, schema });
+    expect(parsed.content).toEqual({ meta: { state: 'done' } });
+  });
+
+  it('names the enums inside an unset list of objects', () => {
+    const text = render({
+      tasks: {
+        kind: 'array',
+        items: { kind: 'object', properties: { state: { kind: 'enum', values: ['open'] } } },
+      },
+    });
+    expect(text).toContain('# optional — array<object>; tasks[].state: enum<"open">');
   });
 });
