@@ -183,9 +183,15 @@ losing everything if the editor or terminal dies. The stateful model:
 ```
 $XDG_STATE_HOME/haverstack/edits/<stack-hash>/<recordId>/
   record.md          # YAML front matter + body — what your editor opens
-  .hstack-lock.json  # { recordId, typeId, mode, bodyField, baseVersion?, readonly?, startedAt, stack }
+  .hstack-lock.json  # { recordId, typeId, mode, bodyField, baseVersion?, readonly?, startedAt, stack, downloaded? }
   <anything else>    # files dropped here become attachments on commit (Phase 6)
 ```
+
+`downloaded` lists the full fileIds of the attachments `edit` wrote into the directory. It
+starts empty and is filled in after the downloads; [commit](#attachments--both-ways) detaches
+only what it names. The lock is written to `.hstack-lock.json.tmp` and renamed into place, so
+a failed write (a full disk) leaves the previous lock readable. Both names are reserved and
+never attached.
 
 `<stack-hash>` is a short SHA-256 of the resolved stack target (a path or `name (url)`),
 so the same record id being edited against two stacks never collides. On `hstack new`,
@@ -533,9 +539,12 @@ refuses a type id with an `@version`, and the CLI passes that refusal through. `
   path segment (`/` or `\`), without control characters or trailing dots and spaces, with
   any of `<>:"|?*` replaced by `_`, shortened if too long but keeping the extension. A name with
   nothing usable left, a Windows device name such as `NUL.txt`, or one that would replace
-  `record.md` or the lock file, becomes `<fileId prefix>.bin`. Names that differ only in
+  `record.md`, the lock file or its temporary file, becomes `<fileId prefix>.bin`. Names that differ only in
   case are numbered apart, as identical ones are, and a download never overwrites a file
-  already there.
+  already there. A download counts only once the bytes match the fileId and are written in
+  full; a failed write removes the partial file it created. A failed download is a warning
+  that says the attachment stays on the record, with the `attach rm` command to detach it.
+  If the list can't be saved to the lock, `edit` warns and `commit` detaches nothing.
 - **`hstack attach add <id> --label <l> --file <p>`** / **`attach rm <id> --label <l>
 --file-id <sha256>`** for attaching outside an edit session, or with a non-`embed`
   label. `add`'s mimeType is guessed from the extension (core's own
@@ -545,12 +554,26 @@ refuses a type id with an `@version`, and the CLI passes that refusal through. `
 On commit, files in the working dir are reconciled against the record's current `embed`
 attachments by **content, not filename**: a file's sha256 _is_ its fileId, so a file
 already present as an embed is skipped outright — no re-upload, no wasted write. A new
-hash is uploaded (`putAttachment`) and associated; an embedded hash no file in the
-directory still holds is dissociated (never deleted — that is `collectAttachmentGarbage`'s
-job, on its own grace period, not commit's). This runs for `new` as much as `edit`: a
+hash is uploaded (`putAttachment`) and associated. This runs for `new` as much as `edit`: a
 file dropped into a not-yet-committed working directory is embedded on the record's first
-write. A read or write failure on one file is a warning appended to the commit message,
-never a blocked commit — the same posture `downloadEmbeds` already took.
+write.
+
+A file can be missing for reasons other than the user deleting it, so an embed is detached
+only when all of these hold:
+
+- this edit downloaded it (it is in the lock's `downloaded` list);
+- no file in the directory holds its content;
+- every entry in the directory was read and attached without error.
+
+Otherwise it stays attached, which covers a failed download, a replacement that failed to
+upload, and a file attached by someone else while the edit was open. A detach means only
+dissociating, never deleting the bytes — that is `collectAttachmentGarbage`'s job, on its
+own grace period, not commit's.
+
+A failure on one file, or on listing the directory, is a warning appended to the commit
+message, never a blocked commit — the same posture `downloadEmbeds` takes. `commit` also
+warns when a failure keeps an attachment it would otherwise have detached, and when a lock
+with no `downloaded` list (which detaches nothing) has a file missing.
 
 The association also records `attachmentRecordId` — the specific `_attachment` record
 `putAttachment()` just created — so a display name (in `_readonly`, and the filename

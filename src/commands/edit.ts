@@ -29,6 +29,7 @@ import {
   releaseEdit,
   resolveEdit,
   writeEditFile,
+  writeLock,
   type LockData,
   type OpenEdit,
 } from '../edit/lock.js';
@@ -84,7 +85,16 @@ export async function editRecord(
   data.readonly = readonlyBlock(record, filenames);
 
   const dir = await acquireEdit(stackLabel, data, text);
-  const warnings = await downloadEmbeds(stack, recordId, dir);
+  const { downloaded, warnings } = await downloadEmbeds(stack, recordId, dir);
+  if (downloaded.length > 0) {
+    try {
+      await writeLock(dir, { ...data, downloaded });
+    } catch (err) {
+      warnings.push(
+        `could not record the downloads, so deleting a file will not detach it: ${(err as Error).message}`,
+      );
+    }
+  }
   return started({ recordId, dir, file: `${dir}/record.md`, warnings });
 }
 
@@ -184,7 +194,12 @@ export async function commitEdit(
       });
       // Attaching is a no-bump write, so create()'s version is the one the
       // record ends on.
-      const { attached, warnings } = await reconcileAttachments(stack, record.id, dir);
+      const { attached, warnings } = await reconcileAttachments(
+        stack,
+        record.id,
+        dir,
+        data.downloaded,
+      );
       await releaseEdit(dir);
       return {
         data: {
@@ -213,7 +228,12 @@ export async function commitEdit(
     const written =
       Object.keys(patch).length > 0 ? await stack.patchContent(record.id, patch, fence) : record;
 
-    const { attached, detached, warnings } = await reconcileAttachments(stack, record.id, dir);
+    const { attached, detached, warnings } = await reconcileAttachments(
+      stack,
+      record.id,
+      dir,
+      data.downloaded,
+    );
     await releaseEdit(dir);
     const tagged = (op: AssociationEdit['op']) =>
       tagEdits.flatMap((e) => (e.op === op ? [e.association.label] : []));
@@ -308,7 +328,8 @@ function lock(
   bodyField: string | null,
   stackLabel: string,
 ): LockData {
-  return { recordId, typeId, mode, bodyField, startedAt: iso(new Date()), stack: stackLabel };
+  const startedAt = iso(new Date());
+  return { recordId, typeId, mode, bodyField, startedAt, stack: stackLabel, downloaded: [] };
 }
 
 async function resolveBodyField(
