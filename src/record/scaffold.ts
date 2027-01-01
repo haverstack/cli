@@ -5,8 +5,8 @@
  * type has a body field. See docs/design.md § Schema-driven front matter.
  */
 
-import type { StackType, TypeSchema } from '@haverstack/core';
-import { bodyFieldOf, fieldHint, RESERVED_FRONT_MATTER_KEYS } from './format.js';
+import type { StackType } from '@haverstack/core';
+import { bodyFieldOf, fieldLines, hinted, RESERVED_FRONT_MATTER_KEYS } from './format.js';
 
 export type ScaffoldOptions = {
   /** Client-minted id to pin, from `--id`. */
@@ -47,50 +47,4 @@ export function scaffoldRecord(type: StackType, opts: ScaffoldOptions = {}): str
 
   lines.push('---');
   return `${lines.join('\n')}\n${body ? '\n' : ''}`;
-}
-
-/** Lines for one schema field. Optional fields (and their subtrees) are commented out. */
-function fieldLines(
-  name: string,
-  def: TypeSchema[string],
-  indent: number,
-  minimal: boolean,
-): string[] {
-  if (!def.required && minimal) return [];
-  const pad = '  '.repeat(indent);
-  const mark = def.required ? '' : '# ';
-  const hint = fieldHint(name, def);
-
-  // `open: true` declares no interior to scaffold — a single line stands
-  // for the whole field, same as any other leaf.
-  if (def.kind === 'object' && !def.open) {
-    const nested = Object.entries(def.properties).flatMap(([k, d]) =>
-      fieldLines(k, d, indent + 1, minimal),
-    );
-    // An optional object comments its whole subtree; a required one keeps
-    // its required children live.
-    const body = def.required ? nested : nested.map(commentOut);
-    return [hinted(`${pad}${mark}${name}:`, hint), ...body];
-  }
-
-  const value =
-    def.kind === 'array'
-      ? ' []'
-      : def.kind === 'object'
-        ? ' {}'
-        : def.kind === 'boolean'
-          ? ' false'
-          : '';
-  return [hinted(`${pad}${mark}${name}:${value}`, hint)];
-}
-
-/** `<lhs>` padded to a column, then `  # <note>`. */
-function hinted(lhs: string, note: string): string {
-  return `${lhs.padEnd(25)} # ${note}`;
-}
-
-function commentOut(line: string): string {
-  const leading = line.match(/^\s*/)?.[0] ?? '';
-  const rest = line.slice(leading.length);
-  return rest.startsWith('# ') ? line : `${leading}# ${rest}`;
 }

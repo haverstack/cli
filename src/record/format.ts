@@ -90,13 +90,16 @@ export function renderRecord(
   return `---\n${yaml}\n---\n${bodyText ? `${bodyText}\n` : ''}`;
 }
 
-/** `# dueDate:  # optional — date` for each schema field the record has no value for. */
+/**
+ * Each schema field the record has no value for, laid out as the scaffold lays
+ * it out but wholly commented out, so uncommenting sets it.
+ */
 function unsetFieldLines(record: StackRecord, type: StackType, body: string | null): string[] {
   const lines: string[] = [];
   for (const [name, def] of Object.entries(type.schema)) {
     if (name === body || name in record.content || RESERVED_FRONT_MATTER_KEYS.includes(name))
       continue;
-    lines.push(`# ${name}:`.padEnd(26) + ` # ${fieldHint(name, def)}`);
+    lines.push(...fieldLines(name, def).map(commentOut));
   }
   return lines;
 }
@@ -167,12 +170,53 @@ export function fieldKindLabel(def: FieldDef): string {
   return def.kind;
 }
 
-/** The comment beside a field in `record.md`: whether it is required, and its kind. */
-export function fieldHint(name: string, def: FieldDef): string {
-  return [
+/** Lines for one schema field. Optional fields (and their subtrees) are commented out. */
+export function fieldLines(
+  name: string,
+  def: TypeSchema[string],
+  indent = 0,
+  minimal = false,
+): string[] {
+  if (!def.required && minimal) return [];
+  const pad = '  '.repeat(indent);
+  const mark = def.required ? '' : '# ';
+  const hint = [
     `${def.required ? 'required' : 'optional'} — ${fieldKindLabel(def)}`,
     ...itemEnumNotes(name, def),
   ].join('; ');
+
+  // `open: true` declares no interior to scaffold — a single line stands
+  // for the whole field, same as any other leaf.
+  if (def.kind === 'object' && !def.open) {
+    const nested = Object.entries(def.properties).flatMap(([k, d]) =>
+      fieldLines(k, d, indent + 1, minimal),
+    );
+    // An optional object comments its whole subtree; a required one keeps
+    // its required children live.
+    const body = def.required ? nested : nested.map(commentOut);
+    return [hinted(`${pad}${mark}${name}:`, hint), ...body];
+  }
+
+  const value =
+    def.kind === 'array'
+      ? ' []'
+      : def.kind === 'object'
+        ? ' {}'
+        : def.kind === 'boolean'
+          ? ' false'
+          : '';
+  return [hinted(`${pad}${mark}${name}:${value}`, hint)];
+}
+
+/** `<lhs>` padded to a column, then `  # <note>`. */
+export function hinted(lhs: string, note: string): string {
+  return `${lhs.padEnd(25)} # ${note}`;
+}
+
+function commentOut(line: string): string {
+  const leading = line.match(/^\s*/)?.[0] ?? '';
+  const rest = line.slice(leading.length);
+  return rest.startsWith('# ') ? line : `${leading}# ${rest}`;
 }
 
 /**
