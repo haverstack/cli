@@ -664,7 +664,8 @@ owning app.
 ## Testing approach
 
 The package's own tests use `MemoryAdapter` for speed and a temp `LocalAdapter` file
-where adapter-specific behavior matters; `tests/server-integration.test.ts` runs the
+where adapter-specific behavior matters; `tests/program.test.ts` runs command lines
+through `buildProgram()` in-process, pinning every help text; `tests/server-integration.test.ts` runs the
 same commands against a real, listening `@haverstack/server` instance, as a grantee and as
 the owner. `scripts/smoke.mjs` spawns the actual built `dist/cli.js` binary end to end, so
 a packaging or argv-parsing mistake the in-process suite can't see still fails CI.

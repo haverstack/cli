@@ -1,4 +1,15 @@
-/** Small formatting helpers shared across commands. */
+/** Small helpers shared across commands. */
+
+/**
+ * What every command function answers with: `data` is the plain value, for
+ * `--json` and for callers; `text` is what a person reads.
+ */
+export type CommandResult<T = unknown> = {
+  data: T;
+  text: string;
+  /** The command ran and reported that it could not do what was asked. */
+  failed?: boolean;
+};
 
 /** A Date (or an already-serialized date string) as an ISO-8601 string. */
 export function iso(value: Date | string): string {

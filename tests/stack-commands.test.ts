@@ -15,7 +15,12 @@ afterEach(() => env.cleanup());
 
 describe('stackAdd', () => {
   it('adds a local profile with an absolute path and makes it the default', async () => {
-    const msg = await stackAdd('scratch', { path: 'notes/s.db' });
+    const { data, text: msg } = await stackAdd('scratch', { path: 'notes/s.db' });
+    expect(data).toEqual({
+      name: 'scratch',
+      profile: { path: join(process.cwd(), 'notes/s.db') },
+      madeDefault: true,
+    });
     expect(msg).toMatch(/local file/);
     expect(msg).toMatch(/default profile/);
 
@@ -25,7 +30,7 @@ describe('stackAdd', () => {
   });
 
   it('adds a server profile: generates a key, stores the DID and key ref', async () => {
-    const msg = await stackAdd('work', { url: 'https://stack.example.com' });
+    const msg = (await stackAdd('work', { url: 'https://stack.example.com' })).text;
     expect(msg).toMatch(/Grant this DID/);
 
     const { work } = (await loadConfig()).profiles;
@@ -81,13 +86,13 @@ describe('stackAdd', () => {
 
 describe('stackList', () => {
   it('guides the user when there are no profiles', async () => {
-    expect(await stackList()).toMatch(/No profiles yet/);
+    expect((await stackList()).text).toMatch(/No profiles yet/);
   });
 
   it('marks the default with a star', async () => {
     await stackAdd('work', { url: 'https://stack.example.com' });
     await stackAdd('scratch', { path: 's.db' });
-    const listing = await stackList();
+    const listing = (await stackList()).text;
     expect(listing).toMatch(/^\* work /m);
     expect(listing).toMatch(/^ {2}scratch .*local/m);
   });
@@ -97,7 +102,7 @@ describe('stackUse', () => {
   it('switches the default and rejects an unknown profile', async () => {
     await stackAdd('work', { url: 'https://x' });
     await stackAdd('scratch', { path: 's.db' });
-    await stackUse('scratch');
+    expect((await stackUse('scratch')).data).toEqual({ default: 'scratch', previous: 'work' });
     expect((await loadConfig()).default).toBe('scratch');
     await expect(stackUse('nope')).rejects.toThrow(/No profile/);
   });
@@ -118,7 +123,12 @@ describe('stackRemove', () => {
 
   it('drops the profile, keeps the key, and clears a stale default', async () => {
     await stackAdd('work', { url: 'https://x' });
-    const msg = await stackRemove('work');
+    const { data, text: msg } = await stackRemove('work');
+    expect(data).toMatchObject({
+      name: 'work',
+      profile: { url: 'https://x' },
+      wasDefault: true,
+    });
 
     expect(msg).toMatch(/left at/);
     expect(msg).toMatch(/was the default/);

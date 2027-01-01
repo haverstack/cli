@@ -7,10 +7,12 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import type { Config } from '../config.js';
+import { environment } from '../environment.js';
 
 /** `config.editor`, else `$VISUAL`, else `$EDITOR`, else `''` (none configured). */
 export function resolveEditorCommand(config: Config): string {
-  return (config.editor || process.env.VISUAL || process.env.EDITOR || '').trim();
+  const { env } = environment();
+  return (config.editor || env.VISUAL || env.EDITOR || '').trim();
 }
 
 function tokenize(command: string): string[] {
@@ -60,7 +62,9 @@ export function isTuiEditorCommand(command: string): boolean {
  * subprocess (never safe to assume that, regardless of $EDITOR).
  */
 export function isInteractiveTerminal(): boolean {
-  return Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY);
+  return (
+    environment().interactive ?? (Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY))
+  );
 }
 
 export class NoEditorError extends Error {
@@ -79,13 +83,14 @@ export function launchEditor(command: string, filePath: string, wait: boolean): 
   const parts = tokenize(command);
   if (parts.length === 0) throw new NoEditorError();
   const [cmd, ...args] = parts;
+  const { env, cwd } = environment();
 
   if (wait) {
-    const res = spawnSync(cmd, [...args, filePath], { stdio: 'inherit' });
+    const res = spawnSync(cmd, [...args, filePath], { env, cwd, stdio: 'inherit' });
     if (res.error) throw res.error;
     return;
   }
-  const child = spawn(cmd, [...args, filePath], { stdio: 'ignore', detached: true });
+  const child = spawn(cmd, [...args, filePath], { env, cwd, stdio: 'ignore', detached: true });
   child.on('error', () => {});
   child.unref();
 }
@@ -95,7 +100,8 @@ export function launchExplorer(dir: string): void {
   const opener =
     process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
   try {
-    const child = spawn(opener, [dir], { stdio: 'ignore', detached: true });
+    const { env, cwd } = environment();
+    const child = spawn(opener, [dir], { env, cwd, stdio: 'ignore', detached: true });
     child.on('error', () => {});
     child.unref();
   } catch {

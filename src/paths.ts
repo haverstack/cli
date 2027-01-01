@@ -7,10 +7,14 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { environment } from './environment.js';
 
 function xdg(envVar: string, fallback: string): string {
-  const fromEnv = process.env[envVar];
-  return fromEnv && fromEnv.trim().length > 0 ? fromEnv : join(homedir(), fallback);
+  const { env } = environment();
+  const fromEnv = env[envVar];
+  if (fromEnv && fromEnv.trim().length > 0) return fromEnv;
+  const home = process.platform === 'win32' ? env.USERPROFILE : env.HOME;
+  return join(home || homedir(), fallback);
 }
 
 /** `$XDG_CONFIG_HOME/haverstack` — named profiles and preferences. */

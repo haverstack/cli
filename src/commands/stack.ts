@@ -1,14 +1,13 @@
 /**
  * `hstack stack add|ls|use|rm` — manage the named profiles in config.toml.
- *
- * Each function returns the text to print, so the wiring in cli.ts stays a
- * one-liner and the behaviour is testable without capturing stdout.
  * See docs/design.md § Profiles, config, and key custody.
  */
 
 import { isAbsolute, resolve } from 'node:path';
-import { loadConfig, saveConfig, shortDid, type Profile } from '../config.js';
+import { loadConfig, saveConfig, shortDid, type Config, type Profile } from '../config.js';
 import { generateAndStoreKey, keyLocation } from '../keys.js';
+import { environment } from '../environment.js';
+import type { CommandResult } from '../util.js';
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 
@@ -18,7 +17,12 @@ export type StackAddOptions = {
   expectedOwner?: string;
 };
 
-export async function stackAdd(name: string, opts: StackAddOptions): Promise<string> {
+export type AddedProfile = { name: string; profile: Profile; madeDefault: boolean };
+
+export async function stackAdd(
+  name: string,
+  opts: StackAddOptions,
+): Promise<CommandResult<AddedProfile>> {
   if (!NAME_RE.test(name)) {
     throw new Error(`Invalid profile name "${name}". Use letters, digits, "-" and "_".`);
   }
@@ -46,36 +50,41 @@ export async function stackAdd(name: string, opts: StackAddOptions): Promise<str
       `Key stored at ${keyLocation(keyRef)} (0600).`,
     );
   } else {
-    const abs = isAbsolute(opts.path!) ? opts.path! : resolve(process.cwd(), opts.path!);
+    const abs = isAbsolute(opts.path!) ? opts.path! : resolve(environment().cwd, opts.path!);
     profile = { path: abs };
     lines.push(`Added profile "${name}" → ${abs} (local file)`);
   }
 
   config.profiles[name] = profile;
-  if (!config.default) {
+  const madeDefault = !config.default;
+  if (madeDefault) {
     config.default = name;
     lines.push('Set as the default profile.');
   }
   await saveConfig(config);
-  return lines.join('\n');
+  return { data: { name, profile, madeDefault }, text: lines.join('\n') };
 }
 
-export async function stackList(): Promise<string> {
+export type ProfileList = Pick<Config, 'default' | 'profiles'>;
+
+export async function stackList(): Promise<CommandResult<ProfileList>> {
   const config = await loadConfig();
+  const data = { default: config.default, profiles: config.profiles };
   const names = Object.keys(config.profiles).sort();
   if (names.length === 0) {
-    return [
+    const text = [
       'No profiles yet. Add one with:',
       '  hstack stack add <name> --url <server>',
       '  hstack stack add <name> --path <file.db>',
     ].join('\n');
+    return { data, text };
   }
 
   const nameW = Math.max(...names.map((n) => n.length));
   const targetOf = (p: Profile) => p.url ?? p.path ?? '(empty)';
   const targetW = Math.max(...names.map((n) => targetOf(config.profiles[n]).length));
 
-  return names
+  const text = names
     .map((n) => {
       const p = config.profiles[n];
       const mark = n === config.default ? '*' : ' ';
@@ -83,17 +92,23 @@ export async function stackList(): Promise<string> {
       return `${mark} ${n.padEnd(nameW)}  ${targetOf(p).padEnd(targetW)}  ${id}`.trimEnd();
     })
     .join('\n');
+  return { data, text };
 }
 
-export async function stackUse(name: string): Promise<string> {
+export type DefaultChange = { default: string; previous?: string };
+
+export async function stackUse(name: string): Promise<CommandResult<DefaultChange>> {
   const config = await loadConfig();
   if (!config.profiles[name]) throw new Error(`No profile "${name}".`);
+  const previous = config.default;
   config.default = name;
   await saveConfig(config);
-  return `Default profile is now "${name}".`;
+  return { data: { default: name, previous }, text: `Default profile is now "${name}".` };
 }
 
-export async function stackRemove(name: string): Promise<string> {
+export type RemovedProfile = { name: string; profile: Profile; wasDefault: boolean };
+
+export async function stackRemove(name: string): Promise<CommandResult<RemovedProfile>> {
   const config = await loadConfig();
   const profile = config.profiles[name];
   if (!profile) throw new Error(`No profile "${name}".`);
@@ -113,5 +128,5 @@ export async function stackRemove(name: string): Promise<string> {
   if (wasDefault) {
     lines.push('That was the default; set a new one with `hstack stack use <name>`.');
   }
-  return lines.join('\n');
+  return { data: { name, profile, wasDefault }, text: lines.join('\n') };
 }

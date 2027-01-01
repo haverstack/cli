@@ -28,13 +28,20 @@ afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe('attachAdd', () => {
   it('uploads the file and associates it under the given label', async () => {
-    const msg = await attachAdd(stack, id, 'avatar', filePath);
+    const { data, text: msg } = await attachAdd(stack, id, 'avatar', filePath);
     expect(msg).toMatch(/attached "avatar\.png".*as "avatar"/);
 
     const record = await stack.get(id);
     const assoc = (record?.associations ?? []).find((a) => a.kind === 'attachment');
     expect(assoc).toBeDefined();
     if (assoc?.kind !== 'attachment') throw new Error('unreachable');
+    expect(data).toEqual({
+      recordId: id,
+      label: 'avatar',
+      filename: 'avatar.png',
+      fileId: assoc.fileId,
+      attachmentRecordId: assoc.attachmentRecordId,
+    });
     expect(Buffer.from(await stack.getAttachment(assoc.fileId)).toString()).toBe('fake-png-bytes');
 
     const [meta] = await stack.getAttachmentRecords(assoc.fileId);
@@ -58,7 +65,8 @@ describe('attachRemove', () => {
     const assoc = (await stack.get(id))!.associations!.find((a) => a.kind === 'attachment');
     if (assoc?.kind !== 'attachment') throw new Error('unreachable');
 
-    const msg = await attachRemove(stack, id, 'avatar', assoc.fileId);
+    const { data, text: msg } = await attachRemove(stack, id, 'avatar', assoc.fileId);
+    expect(data).toEqual({ recordId: id, label: 'avatar', fileId: assoc.fileId, changed: true });
     expect(msg).toMatch(/detached "avatar"/);
     expect((await stack.get(id))?.associations ?? []).toEqual([]);
   });

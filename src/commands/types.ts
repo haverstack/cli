@@ -7,15 +7,20 @@
 import { readFile } from 'node:fs/promises';
 import type { Stack, StackType, TypeId, TypeSchema } from '@haverstack/core';
 import { formatSchema } from '../record/format.js';
-import { iso } from '../util.js';
+import { fromCwd } from '../environment.js';
+import { iso, type CommandResult } from '../util.js';
 
 export async function collectTypes(stack: Stack): Promise<StackType[]> {
   const types = await stack.listTypes();
   return [...types].sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export function formatTypes(types: StackType[], json: boolean): string {
-  if (json) return JSON.stringify(types, null, 2);
+export async function listTypes(stack: Stack): Promise<CommandResult<StackType[]>> {
+  const types = await collectTypes(stack);
+  return { data: types, text: formatTypes(types) };
+}
+
+export function formatTypes(types: StackType[]): string {
   if (types.length === 0) return 'No types registered.';
 
   const idWidth = Math.max('TYPE'.length, ...types.map((t) => t.id.length));
@@ -29,17 +34,16 @@ export function formatTypes(types: StackType[], json: boolean): string {
   ].join('\n');
 }
 
-export async function showType(stack: Stack, typeId: string, json: boolean): Promise<string> {
+export async function showType(stack: Stack, typeId: string): Promise<CommandResult<StackType>> {
   const type = await stack.getType(typeId);
   if (!type) throw new Error(`No type "${typeId}".`);
-  if (json) return JSON.stringify(type, null, 2);
 
   const header =
     `${type.id}  (${type.name})\n` +
     `schema ${type.schemaHash.slice(0, 12)}  ·  version ${type.version}  ·  ` +
     `registered ${iso(type.createdAt)}` +
     (type.migratesFrom ? `  ·  migrates from ${type.migratesFrom}` : '');
-  return `${header}\n\n${formatSchema(type.schema)}`;
+  return { data: type, text: `${header}\n\n${formatSchema(type.schema)}` };
 }
 
 type TypeSpec = { id: TypeId; name: string; schema: TypeSchema; migratesFrom?: TypeId };
@@ -53,7 +57,7 @@ type TypeSpec = { id: TypeId; name: string; schema: TypeSchema; migratesFrom?: T
 async function readTypeSpec(filePath: string): Promise<TypeSpec> {
   let raw: string;
   try {
-    raw = await readFile(filePath, 'utf8');
+    raw = await readFile(fromCwd(filePath), 'utf8');
   } catch (err) {
     throw new Error(`Could not read "${filePath}": ${(err as Error).message}`, { cause: err });
   }
@@ -91,20 +95,34 @@ async function readTypeSpec(filePath: string): Promise<TypeSpec> {
   };
 }
 
-export async function typesDefine(stack: Stack, filePath: string): Promise<string> {
+export type TypeDefinition = {
+  change: 'registered' | 'unchanged' | 'renamed' | 'extended';
+  type: StackType;
+};
+
+export async function typesDefine(
+  stack: Stack,
+  filePath: string,
+): Promise<CommandResult<TypeDefinition>> {
   const spec = await readTypeSpec(filePath);
   const before = await stack.getType(spec.id);
   const type = await stack.defineType(spec);
   const hash = type.schemaHash.slice(0, 12);
+  const result = (change: TypeDefinition['change'], text: string) => ({
+    data: { change, type },
+    text,
+  });
 
-  if (!before) return `Registered ${type.id} (${type.name}), schema ${hash}….`;
+  if (!before) {
+    return result('registered', `Registered ${type.id} (${type.name}), schema ${hash}….`);
+  }
   if (before.schemaHash === type.schemaHash) {
     return before.name === type.name
-      ? `${type.id} is already registered with this schema — no change.`
-      : `${type.id}: renamed to "${type.name}" (schema unchanged, ${hash}…).`;
+      ? result('unchanged', `${type.id} is already registered with this schema — no change.`)
+      : result('renamed', `${type.id}: renamed to "${type.name}" (schema unchanged, ${hash}…).`);
   }
   // A schema-drift violation would have thrown StackSchemaDriftError above,
   // so reaching here means the change was legal additive-in-place evolution
   // (new optional fields only) — the hash still moves for a legal diff too.
-  return `${type.id}: schema extended additively — new hash ${hash}….`;
+  return result('extended', `${type.id}: schema extended additively — new hash ${hash}….`);
 }

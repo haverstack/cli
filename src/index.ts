@@ -11,7 +11,8 @@ export type { OpenedStack, StackMode, OpenStackOptions } from './openStack.js';
 export { formatBanner } from './banner.js';
 export { queryAll } from './paginate.js';
 
-export { collectTypes, formatTypes, showType, typesDefine } from './commands/types.js';
+export { collectTypes, formatTypes, listTypes, showType, typesDefine } from './commands/types.js';
+export type { TypeDefinition } from './commands/types.js';
 export {
   listRecords,
   showRecord,
@@ -19,10 +20,18 @@ export {
   removeRecord,
   restoreRecord,
 } from './commands/records.js';
-export type { ListOptions, ShowOptions } from './commands/records.js';
+export type {
+  ListOptions,
+  ShowOptions,
+  ShowData,
+  Removal,
+  Restoration,
+} from './commands/records.js';
 export { stackAdd, stackList, stackUse, stackRemove } from './commands/stack.js';
+export type { AddedProfile, ProfileList, DefaultChange, RemovedProfile } from './commands/stack.js';
 
 export { tagAdd, tagRemove, linkAdd, linkRemove } from './commands/associations.js';
+export type { TagChange, LinkChange } from './commands/associations.js';
 // Each entry point hands back one command's own narrow type — the wide
 // vocabulary is internal, so no caller can hold an un-narrowed target.
 export {
@@ -43,10 +52,18 @@ export {
   grantRemove,
   grantList,
 } from './commands/access.js';
+export type { PermissionChange, GrantChange, ListedGrant } from './commands/access.js';
 export { attachAdd, attachRemove } from './commands/attach.js';
+export type { Attached, Detached } from './commands/attach.js';
 
 export { newRecord, editRecord, editStatus, commitEdit, discardEdit } from './commands/edit.js';
-export type { StartResult, NewOptions, CommitOptions, CommitOutcome } from './commands/edit.js';
+export type {
+  StartResult,
+  NewOptions,
+  CommitOptions,
+  CommitData,
+  Discarded,
+} from './commands/edit.js';
 export {
   acquireEdit,
   listEdits,
@@ -70,6 +87,7 @@ export {
   NoEditorError,
 } from './edit/editor.js';
 export { downloadEmbeds, reconcileAttachments } from './edit/attachments.js';
+export type { Reconciliation } from './edit/attachments.js';
 
 export {
   renderRecord,
@@ -94,3 +112,4 @@ export { generateAndStoreKey, loadSigner, keyLocation } from './keys.js';
 export type { StoredKey, Signer } from './keys.js';
 export { configDir, configPath, editsDir, keysDir } from './paths.js';
 export { iso, oneLine } from './util.js';
+export type { CommandResult } from './util.js';

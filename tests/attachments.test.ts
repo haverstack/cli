@@ -262,7 +262,7 @@ describe('downloadEmbeds with untrusted filenames', () => {
     const before = await stack.get(id);
 
     await downloadEmbeds(stack, id, work);
-    expect(await reconcileAttachments(stack, id, work)).toEqual([]);
+    expect((await reconcileAttachments(stack, id, work)).warnings).toEqual([]);
 
     const after = await stack.get(id);
     expect(after?.version).toBe(before?.version);
@@ -273,7 +273,7 @@ describe('downloadEmbeds with untrusted filenames', () => {
 describe('reconcileAttachments', () => {
   it('uploads and embeds a new file, inferring its mime type', async () => {
     await writeFile(join(dir, 'photo.png'), 'fake-bytes');
-    const warnings = await reconcileAttachments(stack, id, dir);
+    const { warnings } = await reconcileAttachments(stack, id, dir);
     expect(warnings).toEqual([]);
 
     const record = await stack.get(id);
@@ -317,7 +317,7 @@ describe('reconcileAttachments', () => {
   it('reports an unreadable file as a warning rather than throwing', async () => {
     // A directory entry that is not a plain file (readFile on it fails).
     await mkdir(join(dir, 'a-directory'));
-    const warnings = await reconcileAttachments(stack, id, dir);
+    const { warnings } = await reconcileAttachments(stack, id, dir);
     expect(warnings.some((w) => w.includes('a-directory'))).toBe(true);
   });
 });
