@@ -690,8 +690,8 @@ type**.
   family naming that target: it writes a grant of what remains, if anything does, then withdraws the
   old one. Core refuses a grant whose update or delete lacks its matching read, so such a call
   changes nothing. No match lists what there is.
-- `access rm <record> --all`, in place of `--to` and `--can`, takes away everyone's access to the
-  record.
+- `access rm <record> --all`, in place of `--to` and `--can`, removes every permission on the record.
+  Grants on its type still apply.
 - `access rm --to` matches grants naming exactly that target. One that reaches a person through a
   group shows in `access ls --to <did>`, and is withdrawn from the group.
 - On a local file, access is recorded but **not enforced**: whoever holds the file has all
@@ -846,7 +846,7 @@ on a machine you trust. The CLI holds the key in memory while it signs, and neve
 | `key purge <name>`              |                                                              | `hstack key purge laptop`                                                     | new   | P     |
 | `delegation new`                | `--to`, `--type`…, `--can`, `--expires` (default 30d), `-o`  | `hstack delegation new --to did:key:z6Mk… --type note --can read -o bot.ucan` | new   |       |
 | `delegation show <file>`        | ids, families, actions, expiry                               | `hstack delegation show bot.ucan`                                             | new   |       |
-| `delegation revoke <id\|file>`  | owner; [not a device key](#keys-identities-delegations)      | `hstack delegation revoke zdpuA7…`                                            | new   |       |
+| `delegation revoke <id\|file>`  | owner only (`--as-identity` from a device key)               | `hstack delegation revoke zdpuA7…`                                            | new   |       |
 
 **What a device key cannot do.** It reads and writes records as you. Core keeps the rest
 for the identity itself: sharing, making a record unlisted or listed (`new --unlisted`
@@ -1188,7 +1188,7 @@ No aliases are kept.
 | `tag add`, `tag rm`                           | same; several tags, ids from stdin          | kept, changed |
 | `link add`, `link rm`                         | same; bare record id accepted               | kept, changed |
 | `perm add\|rm\|ls`                            | `access add\|rm\|ls <record>`               | merged        |
-| `perm rm --to` with no bits (withdraws all)   | `access rm --to` with no `--can`            | renamed       |
+| `perm rm --to` with no bits                   | `access rm --to` without `--can`            | renamed       |
 | `perm add --read --write`                     | `--can read,write`                          | renamed       |
 | `grant add\|rm <type> <actions…>`, `grant ls` | `access add\|rm\|ls --type … --can`         | merged        |
 | `attach add <id> --label --file`              | `file add <record> <path> [--label]`        | renamed       |
