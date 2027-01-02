@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Stack } from '@haverstack/core';
@@ -12,6 +12,11 @@ import {
 } from '../src/commands/edit.js';
 import { readEditFile, resolveEdit, writeEditFile, writeLock } from '../src/edit/lock.js';
 import { withTempEnv, type TempEnv } from './helpers.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...real, rename: vi.fn(real.rename) };
+});
 
 let env: TempEnv;
 let stack: Stack;
@@ -385,6 +390,24 @@ describe('detaching embeds', () => {
 
     expect(outcome.data).toMatchObject({ detached: [], warnings: [] });
     expect(await embedded()).toEqual([added]);
+  });
+
+  it('warns and detaches nothing when the downloads cannot be recorded', async () => {
+    const fileId = await embed('one', 'one.txt');
+    const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    // The first rename creates the lock; the second records the downloads.
+    vi.mocked(rename)
+      .mockImplementationOnce(real.rename)
+      .mockRejectedValueOnce(new Error('no space left on device'));
+
+    const { data: started } = await editRecord(stack, LABEL, id);
+
+    expect(started.warnings).toEqual([expect.stringContaining('could not record the downloads')]);
+    expect((await resolveEdit(LABEL, id)).data.downloaded).toEqual([]);
+    await rm(join(started.dir, 'one.txt'));
+    const outcome = await commitEdit(stack, LABEL, id, {});
+    expect(outcome.data).toMatchObject({ detached: [] });
+    expect(await embedded()).toEqual([fileId]);
   });
 
   /** An edit whose lock carries no list of downloads. */

@@ -397,6 +397,7 @@ describe('reconcileAttachments', () => {
       expect.stringContaining('could not read "a-directory"'),
       expect.stringContaining(detachCommand(removed)),
     ]);
+    expect(warnings[1]).toContain('no file that could be read holds it');
   });
 
   it('detaches nothing when the directory cannot be listed', async () => {

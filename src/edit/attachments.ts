@@ -9,7 +9,7 @@
  * A file can be missing for reasons other than the user deleting it, so
  * `commit` detaches an embed only if this edit downloaded it, no file holds
  * its content, and every entry in the directory was read and attached.
- * See docs/design.md § Associations — attachments both ways.
+ * See docs/design.md § Attachments — both ways.
  */
 
 import { createHash } from 'node:crypto';
@@ -123,14 +123,9 @@ async function writeNewFile(
 export type Reconciliation = { attached: string[]; detached: string[]; warnings: string[] };
 
 /**
- * Reconcile `embed` attachments against the working directory: a file
- * whose content isn't already an embed is uploaded and associated; an
- * embed in `downloaded` whose content no file still holds is dissociated,
- * provided every entry was read and attached (never deletes the bytes —
- * that's `collectAttachmentGarbage()`'s job, on its own grace period).
- * Identity is content, not filename — sha256 is the fileId itself, so
- * re-committing an unchanged file is a no-op. Without `downloaded`, nothing
- * is known to have been in the directory, so nothing is detached.
+ * Attach each file whose content isn't an embed yet, and detach (never delete)
+ * the embeds the user removed. Without `downloaded`, nothing is known to have
+ * been in the directory, so nothing is detached.
  */
 export async function reconcileAttachments(
   stack: Stack,
@@ -192,7 +187,8 @@ export async function reconcileAttachments(
   for (const fileId of current.keys()) {
     if (desired.has(fileId)) continue;
     const kept = (why: string) =>
-      `left ${fileId.slice(0, 12)}… attached, though no file holds it: ${why}. ` +
+      `left ${fileId.slice(0, 12)}… attached, though no file ` +
+      `${incomplete ? 'that could be read ' : ''}holds it: ${why}. ` +
       `To detach it: ${detachCommand(recordId, fileId)}`;
     if (!downloaded) {
       warnings.push(kept('this edit has no list of what it downloaded'));
