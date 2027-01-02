@@ -1,6 +1,6 @@
-import { rm } from 'node:fs/promises';
+import { readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   acquireEdit,
   EditInProgressError,
@@ -9,10 +9,17 @@ import {
   listEdits,
   readEditFile,
   releaseEdit,
+  RESERVED_WORKING_FILES,
   resolveEdit,
+  writeLock,
   type LockData,
 } from '../src/edit/lock.js';
 import { withTempEnv, type TempEnv } from './helpers.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...real, rename: vi.fn(real.rename), writeFile: vi.fn(real.writeFile) };
+});
 
 let env: TempEnv;
 beforeEach(async () => {
@@ -93,5 +100,47 @@ describe('releaseEdit', () => {
     const dir = await acquireEdit(STACK, lock('r'), 'x');
     await releaseEdit(dir);
     expect(await listEdits(STACK)).toEqual([]);
+  });
+});
+
+describe('writeLock', () => {
+  const TEMP = '.hstack-lock.json.tmp';
+  const downloaded = ['a'.repeat(64)];
+
+  it('writes a reserved temporary file and renames it over the lock', async () => {
+    const dir = await acquireEdit(STACK, lock('r'), 'x');
+    await writeLock(dir, lock('r', { downloaded }));
+
+    expect(RESERVED_WORKING_FILES).toContain(TEMP);
+    expect(rename).toHaveBeenLastCalledWith(join(dir, TEMP), join(dir, '.hstack-lock.json'));
+    expect((await resolveEdit(STACK, 'r')).data.downloaded).toEqual(downloaded);
+    expect(await readdir(dir)).not.toContain(TEMP);
+  });
+
+  it.each([
+    [
+      'the write stops part-way',
+      async () => {
+        const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+        vi.mocked(writeFile).mockImplementationOnce(async (path) => {
+          await real.writeFile(path, '{"recordId":');
+          throw new Error('no space left on device');
+        });
+      },
+    ],
+    [
+      'the rename fails',
+      async () => {
+        vi.mocked(rename).mockRejectedValueOnce(new Error('no space left on device'));
+      },
+    ],
+  ])('keeps the previous lock and no temporary file when %s', async (_, fail) => {
+    const dir = await acquireEdit(STACK, lock('r', { downloaded: [] }), 'x');
+    await fail();
+
+    await expect(writeLock(dir, lock('r', { downloaded }))).rejects.toThrow('no space left');
+
+    expect((await resolveEdit(STACK, 'r')).data.downloaded).toEqual([]);
+    expect(await readdir(dir)).not.toContain(TEMP);
   });
 });

@@ -3,7 +3,7 @@
  *
  *   $XDG_STATE_HOME/haverstack/edits/<stack-hash>/<recordId>/
  *     record.md          what the editor opens
- *     .hstack-lock.json  { recordId, typeId, mode, baseVersion, bodyField, … }
+ *     .hstack-lock.json  { recordId, typeId, mode, baseVersion, bodyField, downloaded, … }
  *     <dropped files>    attachments-to-be
  *
  * Per record, not global — editing one must never block editing another —
@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { editsDir } from '../paths.js';
 
@@ -33,6 +33,8 @@ export type LockData = {
   startedAt: string;
   /** Human label of the stack the edit belongs to. */
   stack: string;
+  /** FileIds `edit` wrote into the directory in full; `commit` may detach only these. */
+  downloaded?: string[];
 };
 
 export type OpenEdit = {
@@ -51,10 +53,11 @@ export class EditInProgressError extends Error {
 }
 
 const LOCK_FILE = '.hstack-lock.json';
+const LOCK_TEMP_FILE = `${LOCK_FILE}.tmp`;
 const RECORD_FILE = 'record.md';
 
 /** Filenames reserved by the working directory itself — never an attachment. */
-export const RESERVED_WORKING_FILES: readonly string[] = [LOCK_FILE, RECORD_FILE];
+export const RESERVED_WORKING_FILES: readonly string[] = [LOCK_FILE, LOCK_TEMP_FILE, RECORD_FILE];
 
 function stackKey(stackLabel: string): string {
   return createHash('sha256').update(stackLabel).digest('hex').slice(0, 12);
@@ -77,6 +80,18 @@ async function readLock(dir: string): Promise<LockData | null> {
     return JSON.parse(await readFile(join(dir, LOCK_FILE), 'utf8')) as LockData;
   } catch {
     return null;
+  }
+}
+
+/** Renamed into place, so a failed write never leaves a lock `readLock` can't parse. */
+export async function writeLock(dir: string, data: LockData): Promise<void> {
+  const temp = join(dir, LOCK_TEMP_FILE);
+  try {
+    await writeFile(temp, `${JSON.stringify(data, null, 2)}\n`);
+    await rename(temp, join(dir, LOCK_FILE));
+  } catch (err) {
+    await rm(temp, { force: true }).catch(() => {});
+    throw err;
   }
 }
 
@@ -132,7 +147,7 @@ export async function acquireEdit(
 
   await mkdir(dir, { recursive: true });
   await writeFile(recordMdPath(dir), recordMd);
-  await writeFile(join(dir, LOCK_FILE), `${JSON.stringify(data, null, 2)}\n`);
+  await writeLock(dir, data);
   return dir;
 }
 

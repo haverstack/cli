@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Stack } from '@haverstack/core';
@@ -10,8 +10,13 @@ import {
   editStatus,
   newRecord,
 } from '../src/commands/edit.js';
-import { readEditFile, writeEditFile } from '../src/edit/lock.js';
+import { readEditFile, resolveEdit, writeEditFile, writeLock } from '../src/edit/lock.js';
 import { withTempEnv, type TempEnv } from './helpers.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...real, rename: vi.fn(real.rename) };
+});
 
 let env: TempEnv;
 let stack: Stack;
@@ -285,7 +290,6 @@ describe('discard', () => {
   });
 
   it('--stale sweeps only edits whose working file is gone', async () => {
-    const { rm } = await import('node:fs/promises');
     const live = await stack.create('com.example/note@1', { title: 'a', text: 'b' });
     const dead = await stack.create('com.example/note@1', { title: 'c', text: 'd' });
     await editRecord(stack, LABEL, live.id);
@@ -332,9 +336,104 @@ describe('working-directory attachments', () => {
     // it there and commit — the embed should disappear.
     const { data: b } = await editRecord(stack, LABEL, rec.id);
     expect(await readFile(join(b.dir, 'doc.txt'), 'utf8')).toBe('hello');
-    const { rm } = await import('node:fs/promises');
     await rm(join(b.dir, 'doc.txt'));
     await commitEdit(stack, LABEL, rec.id, {});
     expect((await stack.get(rec.id))?.associations ?? []).toEqual([]);
+  });
+});
+
+describe('detaching embeds', () => {
+  let id: string;
+  beforeEach(async () => {
+    id = (await stack.create('com.example/note@1', { title: 't', text: 'b' })).id;
+  });
+
+  async function embed(text: string, filename: string) {
+    const upload = await stack.putAttachment(new TextEncoder().encode(text), {
+      mimeType: 'text/plain',
+      filename,
+    });
+    const { fileId } = upload.content;
+    await stack.editAssociations(id, [
+      { op: 'add', association: { kind: 'attachment', label: 'embed', fileId } },
+    ]);
+    return fileId;
+  }
+
+  const embedded = async () =>
+    ((await stack.get(id))?.associations ?? []).flatMap((a) =>
+      a.kind === 'attachment' ? [a.fileId] : [],
+    );
+
+  it('keeps an embed that failed to download and detaches one the user deleted', async () => {
+    const failed = await embed('one', 'one.txt');
+    const deleted = await embed('two', 'two.txt');
+    const get = stack.getAttachment.bind(stack);
+    vi.spyOn(stack, 'getAttachment').mockImplementation((fileId) =>
+      fileId === failed ? Promise.reject(new Error('connection lost')) : get(fileId),
+    );
+    const { data: started } = await editRecord(stack, LABEL, id);
+    expect((await resolveEdit(LABEL, id)).data.downloaded).toEqual([deleted]);
+    await rm(join(started.dir, 'two.txt'));
+
+    const outcome = await commitEdit(stack, LABEL, id, {});
+
+    expect(outcome.data).toMatchObject({ detached: [deleted], warnings: [] });
+    expect(await embedded()).toEqual([failed]);
+  });
+
+  it('keeps an embed attached by someone else while the edit was open', async () => {
+    await editRecord(stack, LABEL, id);
+    const added = await embed('elsewhere', 'elsewhere.txt');
+
+    const outcome = await commitEdit(stack, LABEL, id, {});
+
+    expect(outcome.data).toMatchObject({ detached: [], warnings: [] });
+    expect(await embedded()).toEqual([added]);
+  });
+
+  it('warns and detaches nothing when the downloads cannot be recorded', async () => {
+    const fileId = await embed('one', 'one.txt');
+    const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    // The first rename creates the lock; the second records the downloads.
+    vi.mocked(rename)
+      .mockImplementationOnce(real.rename)
+      .mockRejectedValueOnce(new Error('no space left on device'));
+
+    const { data: started } = await editRecord(stack, LABEL, id);
+
+    expect(started.warnings).toEqual([expect.stringContaining('could not record the downloads')]);
+    expect((await resolveEdit(LABEL, id)).data.downloaded).toEqual([]);
+    await rm(join(started.dir, 'one.txt'));
+    const outcome = await commitEdit(stack, LABEL, id, {});
+    expect(outcome.data).toMatchObject({ detached: [] });
+    expect(await embedded()).toEqual([fileId]);
+  });
+
+  /** An edit whose lock carries no list of downloads. */
+  async function editWithoutList() {
+    const { data: started } = await editRecord(stack, LABEL, id);
+    const { data } = await resolveEdit(LABEL, id);
+    delete data.downloaded;
+    await writeLock(started.dir, data);
+    return started.dir;
+  }
+
+  it('detaches nothing without a list of downloads, and warns about a missing file', async () => {
+    const fileId = await embed('one', 'one.txt');
+    await rm(join(await editWithoutList(), 'one.txt'));
+
+    const outcome = await commitEdit(stack, LABEL, id, {});
+
+    expect(outcome.data).toMatchObject({ detached: [] });
+    expect(outcome.text).toContain(`hstack attach rm ${id} --label embed --file-id ${fileId}`);
+    expect(await embedded()).toEqual([fileId]);
+  });
+
+  it('is silent without a list of downloads when no file is missing', async () => {
+    await embed('one', 'one.txt');
+    await editWithoutList();
+
+    expect((await commitEdit(stack, LABEL, id, {})).data).toMatchObject({ warnings: [] });
   });
 });

@@ -87,7 +87,7 @@ export {
   NoEditorError,
 } from './edit/editor.js';
 export { downloadEmbeds, reconcileAttachments } from './edit/attachments.js';
-export type { Reconciliation } from './edit/attachments.js';
+export type { Downloads, Reconciliation } from './edit/attachments.js';
 
 export {
   renderRecord,
